@@ -1,3 +1,10 @@
+## [1.65.0](https://github.com/khaosdoctor/scriba/compare/v1.64.1...v1.65.0) (2026-11-28)
+
+
+### Features
+
+* **backfill:** hold a batch of jots in /backfill mode and file them under a picked day ([ac8f039](https://github.com/khaosdoctor/scriba/commit/ac8f039057ea64198904e766ce17f6e3d28c1b8e))
+
 ## [1.64.1](https://github.com/khaosdoctor/scriba/compare/v1.64.0...v1.64.1) (2026-11-01)
 
 
@@ -26,11 +33,4 @@
 
 * **backfill:** move entries about a past day to that day ([963254f](https://github.com/khaosdoctor/scriba/commit/963254f193534778e6288de64a358744d861b574))
 * **review:** skip the rating and the habit review ([098ad24](https://github.com/khaosdoctor/scriba/commit/098ad2418ea10ee8dfa0dc3383d72da3927e38e8))
-
-## [1.62.1](https://github.com/khaosdoctor/scriba/compare/v1.62.0...v1.62.1) (2026-10-22)
-
-
-### Bug Fixes
-
-* **config:** unescape quotes Coolify adds to task note paths ([5ed7abc](https://github.com/khaosdoctor/scriba/commit/5ed7abcd7f813ae9aadd6f5f708721dca41bc3ec))
 
