@@ -7,10 +7,11 @@
 # native assertion inside Node itself (`RemoveEnvironmentCleanupHook … Assertion failed:
 # (env) != nullptr`) at a different point on every restart. Same TypeScript, different
 # runtime. Bump this deliberately, with a deploy you watch — never let a rebuild do it.
-FROM node:24.18.1-alpine AS builder
+# 24.19.0-24.21.x hit that crash; 24.22.0+ don't (DB tests, 3 runs each).
+FROM node:24.22.3-alpine AS builder
 WORKDIR /app
 # Toolchain for better-sqlite3's node-gyp build — builder stage only.
-RUN apk add --no-cache python3 make g++
+RUN apk upgrade --no-cache && apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
 # BuildKit cache mount keeps ~/.npm warm across builds so reinstalls don't re-download.
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund
@@ -28,11 +29,15 @@ RUN cd node_modules/better-sqlite3 \
     fi
 
 # Same pin as the builder — the addon is compiled there and must run against this exact Node.
-FROM node:24.18.1-alpine
+FROM node:24.22.3-alpine
 WORKDIR /app
 # The compiled addon links libstdc++/libgcc at runtime; ca-certificates for outbound HTTPS
-# (Telegram, Groq, Obsidian REST). No compilers in this stage.
-RUN apk add --no-cache libstdc++ ca-certificates
+# (Telegram, Groq, Obsidian REST). No compilers in this stage. apk upgrade pulls the base
+# image's OS fixes (libcrypto3, zlib). npm, npx and corepack are dropped: the CMD only
+# needs node, and their bundled deps (tar) were most of the image scanner's findings.
+RUN apk upgrade --no-cache && apk add --no-cache libstdc++ ca-certificates \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+           /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=builder /app/node_modules ./node_modules
 # Everything else is app source (see .dockerignore); one layer, tsx runs it directly.
 COPY . .

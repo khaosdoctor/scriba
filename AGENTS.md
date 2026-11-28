@@ -665,13 +665,15 @@ Layers call downward only: presentation calls services, services call data. `dom
   what lets it test the write-lock and the daily-note dedupe; `libs/log.test.ts` reads
   redaction back out of a child process, since pino writes to fd 1.
 - **Coverage only goes up.** CI (`.github/workflows/ci.yml`) runs `npm run test:coverage`,
-  which fails below 98% lines or 92% branches, leaving out `src/index.ts`, `src/test/**`
+  which fails below 99% lines or 97% branches, leaving out `src/index.ts`, `src/test/**`
   and the test files. Those floors in `package.json` are a ratchet: when a change raises
   coverage, raise them, and never lower them to get a change through.
 
 ## Local checks
 
-Node comes from mise: `mise.toml` pins Node 24 (the deploy runtime), so run the commands
+Node comes from mise: `mise.toml` pins Node 24.22.3, the same exact patch as the
+`Dockerfile` and CI (24.19.0-24.21.x abort in better-sqlite3's teardown with
+`(env) != nullptr`, so the three move together), so run the commands
 inside `mise exec --` (or a shell with mise activated).
 
 ```sh
