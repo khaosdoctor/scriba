@@ -1053,6 +1053,11 @@ ledger("menu: entry points into other flows", [
   },
   { tap: "menu:taskmode", when: "task mode", expect: "ack() > tg.sendMessage" },
   {
+    tap: "menu:bfmode",
+    when: "backfill mode",
+    expect: "ack() > tg.sendMessage",
+  },
+  {
     tap: "menu:reprocess",
     when: "reprocess menu",
     expect: "ack(Opening reprocess menu below ↓) > tg.sendMessage",

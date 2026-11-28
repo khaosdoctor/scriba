@@ -1,3 +1,5 @@
+import type { Context } from "grammy";
+import type { BackfillModeService } from "../../../services/backfill-mode.ts";
 import type { OpenOutcome } from "../../../services/modes.ts";
 import type { CommandView } from "../commands.ts";
 
@@ -14,13 +16,19 @@ const REFUSALS: Record<Exclude<OpenOutcome, "opened">, string> = {
   busy: "Another mode is open. Send /done to close it first, then /backfill.",
 };
 
+/** Shared by /backfill and the /menu button. */
+export async function openBackfillMode(
+  ctx: Context,
+  backfillMode: BackfillModeService,
+): Promise<void> {
+  const outcome = backfillMode.start();
+  await ctx.reply(outcome === "opened" ? INTRO : REFUSALS[outcome]);
+}
+
 export const backfillCommand: CommandView = {
   command: "backfill",
   description: "Hold every message for a past day (/done to pick the day)",
   example:
     "/backfill, then a few messages and /done → pick the day they all happened on",
-  async run(ctx, { backfillMode }) {
-    const outcome = backfillMode.start();
-    await ctx.reply(outcome === "opened" ? INTRO : REFUSALS[outcome]);
-  },
+  run: (ctx, { backfillMode }) => openBackfillMode(ctx, backfillMode),
 };

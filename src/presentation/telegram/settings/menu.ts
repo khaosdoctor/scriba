@@ -10,6 +10,7 @@ import type {
   SettingsService,
 } from "../../../services/settings.ts";
 import { helpPages } from "../admin/help.ts";
+import { openBackfillMode } from "../backfill/mode.ts";
 import type { CommandView } from "../commands.ts";
 import type { ViewDeps } from "../index.ts";
 import { backTo, withClose } from "../keyboard.ts";
@@ -54,6 +55,8 @@ export function rootKeyboard(state: RootState): InlineKeyboard {
     .row()
     .text("🗂 Tasks", menu("tasks"))
     .text("📝 Task mode", menu("taskmode"))
+    .row()
+    .text("🗓 Backfill mode", menu("bfmode"))
     .row()
     .text("🔁 Reprocess", menu("reprocess"))
     .row()
@@ -235,6 +238,10 @@ export function menuView(
       case "taskmode":
         await responder.ack();
         return openTaskMode(ctx, tasks);
+      case "bfmode":
+        await responder.ack();
+        log.info("menu: backfill mode");
+        return openBackfillMode(ctx, deps.backfillMode);
       case "help": {
         await responder.ack("Sending the command list below ↓");
         const pages = helpPages(commands);
