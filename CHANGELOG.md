@@ -1,3 +1,10 @@
+## [1.65.1](https://github.com/khaosdoctor/scriba/compare/v1.65.0...v1.65.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **deps:** move to Node 24.22.3 and patch the image and npm vulnerabilities ([d35cdd4](https://github.com/khaosdoctor/scriba/commit/d35cdd484ba130ed2e0c65ca9d28f262ef80f256))
+
 ## [1.65.0](https://github.com/khaosdoctor/scriba/compare/v1.64.1...v1.65.0) (2026-11-28)
 
 
@@ -25,12 +32,4 @@
 ### Bug Fixes
 
 * **backfill:** only the judge model may approve a past-day move ([2d6d688](https://github.com/khaosdoctor/scriba/commit/2d6d6885e1e200d36ed8164de10acfa1a2f57343))
-
-## [1.63.0](https://github.com/khaosdoctor/scriba/compare/v1.62.1...v1.63.0) (2026-10-31)
-
-
-### Features
-
-* **backfill:** move entries about a past day to that day ([963254f](https://github.com/khaosdoctor/scriba/commit/963254f193534778e6288de64a358744d861b574))
-* **review:** skip the rating and the habit review ([098ad24](https://github.com/khaosdoctor/scriba/commit/098ad2418ea10ee8dfa0dc3383d72da3927e38e8))
 
