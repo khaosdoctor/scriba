@@ -64,7 +64,7 @@ test("a future day, a bad payload or a filler cell moves nothing", async () => {
     `bf:m:${JOT_ID}:2999-01-01`,
     `bf:m:${JOT_ID}:nope`,
     `bf:c:${JOT_ID}:13-99`,
-    "bf:x",
+    "bf:z",
   ]) {
     const run = await (await setup()).tap(data);
     assert.doesNotMatch(run.rendered, /moveToDay/);

@@ -3,13 +3,14 @@ import type { Notifier } from "./notifier.ts";
 
 const log = logger("modes");
 
-export type Mode = "task" | "command";
+export type Mode = "task" | "command" | "backfill";
 
 export type OpenOutcome = "opened" | "already" | "busy";
 
 const TIMEOUT_NOTICE: Record<Mode, string> = {
   task: "📝 Task mode timed out — back to journaling.",
   command: "🧭 Command mode timed out — back to journaling.",
+  backfill: "🗓 Backfill mode timed out — back to journaling.",
 };
 
 const IDLE_MS = 15 * 60_000;

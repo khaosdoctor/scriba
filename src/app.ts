@@ -24,6 +24,7 @@ import { MenuLifetime } from "./presentation/telegram/settings/menu-lifetime.ts"
 import { AdminService } from "./services/admin.ts";
 import { AgentService } from "./services/agent.ts";
 import { BackfillService } from "./services/backfill.ts";
+import { BackfillModeService } from "./services/backfill-mode.ts";
 import { CommandService } from "./services/command.ts";
 import { EditService } from "./services/edits.ts";
 import {
@@ -67,6 +68,7 @@ export interface Scriba {
   edits: EditService;
   tasks: TaskService;
   command: CommandService;
+  backfillMode: BackfillModeService;
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -161,7 +163,7 @@ export async function createScriba(
     externalServices.links ?? new VaultRepository(config.vaultPath, obsidian);
   const github = externalServices.github ?? new GithubReleases();
   const scheduler = externalServices.scheduler ?? new Scheduler();
-  // Command and task mode both own the message stream, so neither opens over the other.
+  // Command, task and backfill mode each own the message stream, so none opens over another.
   const modes = new Modes(chat);
   const queue =
     externalServices.queue ??
@@ -239,6 +241,11 @@ export async function createScriba(
     enricher,
     notifier: chat,
   });
+  const backfillMode = new BackfillModeService({
+    modes,
+    jots,
+    notifier: chat,
+  });
   const processing: ProcessingService =
     externalServices.processing ??
     new ProcessingService({
@@ -297,6 +304,7 @@ export async function createScriba(
     edits,
     admin,
     backfill,
+    backfillMode,
   });
 
   scheduler.daily(
@@ -333,6 +341,7 @@ export async function createScriba(
     edits,
     tasks,
     command,
+    backfillMode,
     async start() {
       const unstuck = await repo.jots.resetProcessing();
       log.info({ requeued: unstuck }, "crash recovery done");

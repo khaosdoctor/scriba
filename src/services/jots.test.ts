@@ -523,6 +523,16 @@ test("a jot for a past day is filed as that day's last entry", async () => {
   assert.deepEqual(harness.ensured, [rated]);
 });
 
+test("a backfilled jot takes its clock on the past day and says when it was written", async () => {
+  const harness = intakeSetup();
+  await harness.intake({ rawText: "Bike ride", day: rated, time: "09:15:00" });
+  const row = harness.inserted[0]!;
+  assert.equal(row.note_path, ratedPath);
+  assert.equal(row.time, `09:15:00 (backfilled in ${today})`);
+  assert.equal(row.received_at, new Date(`${rated}T09:15:00`).getTime());
+  assert.match(harness.appended[0]![1], /_09:15:00 \(backfilled in /);
+});
+
 test("a TIL-prefixed answer for a past day goes into that day's til section", async () => {
   const harness = intakeSetup();
   await harness.intake({ rawText: "TIL: owls", day: rated });

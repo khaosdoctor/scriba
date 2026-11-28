@@ -3,9 +3,12 @@ import test from "node:test";
 import {
   backfillCard,
   backfillGuess,
+  batchCard,
   calendarRows,
   dayLabel,
+  jotCalendar,
   randomDaytime,
+  randomDaytimes,
   suggestedDays,
 } from "./backfill.ts";
 
@@ -24,8 +27,32 @@ test("a made-up backfill time stays between 08:00 and 22:00", () => {
   );
 });
 
+test("a batch's made-up times come out ascending", () => {
+  const draws = [0.9, 0.1, 0.5];
+  assert.deepEqual(
+    randomDaytimes(3, () => draws.shift()!),
+    ["09:24:00", "15:00:00", "20:36:00"],
+  );
+  assert.deepEqual(randomDaytimes(0), []);
+});
+
 // 2026-10-31 is a Saturday.
 const SATURDAY = "2026-10-31";
+
+test("the batch card offers yesterday and the three days before, another day, or discard", () => {
+  const rows = batchCard(SATURDAY).inline_keyboard;
+  assert.deepEqual(
+    rows[0]!.map((button) => [button.text, button.callback_data]),
+    [
+      ["Fri 30", "bf:b:2026-10-30"],
+      ["Thu 29", "bf:b:2026-10-29"],
+      ["Wed 28", "bf:b:2026-10-28"],
+      ["Tue 27", "bf:b:2026-10-27"],
+    ],
+  );
+  assert.equal(rows[1]![0]!.callback_data, "bf:p:2026-10");
+  assert.equal(rows[2]![0]!.callback_data, "bf:x");
+});
 
 test("backfillGuess resolves the author's words against the jot's own day", () => {
   assert.deepEqual(
@@ -110,7 +137,7 @@ test("the card suggests the guessed day and the three before it", () => {
 });
 
 test("the calendar is a Monday-first grid where only past days can be picked", () => {
-  const rows = calendarRows("abcd1234", "2026-10", SATURDAY);
+  const rows = calendarRows(jotCalendar("abcd1234"), "2026-10", SATURDAY);
   assert.deepEqual(
     rows[0]!.map(([text]) => text),
     ["◄", "October 2026", "►"],
@@ -133,6 +160,6 @@ test("the calendar is a Monday-first grid where only past days can be picked", (
 });
 
 test("the calendar pages across a year boundary", () => {
-  const rows = calendarRows("abcd1234", "2026-01", SATURDAY);
+  const rows = calendarRows(jotCalendar("abcd1234"), "2026-01", SATURDAY);
   assert.equal(rows[0]![0]![1], "bf:c:abcd1234:2025-12");
 });

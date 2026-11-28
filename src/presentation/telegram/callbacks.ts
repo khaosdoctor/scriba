@@ -22,7 +22,17 @@ import { tilView } from "./til/tap.ts";
 /** One view per callback namespace, with the empty answer for an unknown namespace last so
  *  a stale button never leaves its spinner running. */
 export function callbackViews(deps: ViewDeps): Composer<Context>[] {
-  const { command, tasks, jots, edits, rating, habits, admin, backfill } = deps;
+  const {
+    command,
+    tasks,
+    jots,
+    edits,
+    rating,
+    habits,
+    admin,
+    backfill,
+    backfillMode,
+  } = deps;
   const unknown = new Composer<Context>();
   unknown.on("callback_query:data", (ctx) => ctx.answerCallbackQuery());
   return [
@@ -36,7 +46,7 @@ export function callbackViews(deps: ViewDeps): Composer<Context>[] {
     commandView(command),
     tasksView(tasks),
     tilView(jots),
-    backfillView(backfill),
+    backfillView(backfill, backfillMode),
     linkView(edits),
     unrejectView(admin),
     ratingView(rating),

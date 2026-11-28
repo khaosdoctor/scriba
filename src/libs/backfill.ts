@@ -81,10 +81,24 @@ export function moveRef(jotId: string, date: string): string {
 
 const NOOP = `${BACKFILL_NS}:n`;
 
+/** What a calendar's buttons send: a picked day, another month, and the way out. */
+export interface CalendarRefs {
+  pick(date: string): string;
+  page(month: string): string;
+  close: Row[number];
+}
+
+/** The calendar for moving one jot. */
+export const jotCalendar = (jotId: string): CalendarRefs => ({
+  pick: (date) => moveRef(jotId, date),
+  page: (month) => `${BACKFILL_NS}:c:${jotId}:${month}`,
+  close: ["🚫 Keep today", `${BACKFILL_NS}:k:${jotId}`],
+});
+
 /** A month grid of inline buttons, Monday first. Only days before `today` can be picked;
  *  the rest render as a dot so the grid keeps its shape. ◄ ► page by month. */
 export function calendarRows(
-  jotId: string,
+  refs: CalendarRefs,
   month: string,
   today: string,
 ): Row[] {
@@ -99,9 +113,7 @@ export function calendarRows(
   const cells: Row[number][] = Array.from({ length: lead }, () => [" ", NOOP]);
   for (let day = 1; day <= days; day++) {
     const date = `${month}-${String(day).padStart(2, "0")}`;
-    cells.push(
-      date < today ? [String(day), moveRef(jotId, date)] : ["·", NOOP],
-    );
+    cells.push(date < today ? [String(day), refs.pick(date)] : ["·", NOOP]);
   }
   while (cells.length % 7) cells.push([" ", NOOP]);
   const weeks: Row[] = [];
@@ -109,14 +121,35 @@ export function calendarRows(
     weeks.push(cells.slice(index, index + 7));
   return [
     [
-      ["◄", `${BACKFILL_NS}:c:${jotId}:${page(-1)}`],
+      ["◄", refs.page(page(-1))],
       [title, NOOP],
-      ["►", `${BACKFILL_NS}:c:${jotId}:${page(1)}`],
+      ["►", refs.page(page(1))],
     ],
     ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((name) => [name, NOOP]),
     ...weeks,
-    [["🚫 Keep today", `${BACKFILL_NS}:k:${jotId}`]],
+    [refs.close],
   ];
+}
+
+/** The calendar for a backfill batch: `bf:b:<date>` files it, `bf:p:<month>` pages. */
+export const batchCalendar: CalendarRefs = {
+  pick: (date) => `${BACKFILL_NS}:b:${date}`,
+  page: (month) => `${BACKFILL_NS}:p:${month}`,
+  close: ["🗑 Discard", `${BACKFILL_NS}:x`],
+};
+
+/** The batch's day question: yesterday and the three days before it, another day, or
+ *  dropping the batch. */
+export function batchCard(today: string) {
+  const yesterday = shiftDays(today, -1);
+  return keyboard([
+    suggestedDays(yesterday).map((day): Row[number] => [
+      `${dayLabel(day).slice(0, 3)} ${Number(day.slice(8))}`,
+      batchCalendar.pick(day),
+    ]),
+    [["📅 Other day", batchCalendar.page(yesterday.slice(0, 7))]],
+    [batchCalendar.close],
+  ]);
 }
 
 export function backfillCard(jotId: string, date: string) {
@@ -148,4 +181,13 @@ export function randomDaytime(random: () => number = Math.random): string {
   const seconds = 8 * 3600 + Math.floor(random() * 14 * 3600);
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+}
+
+/** `count` made-up clocks in ascending order, so a batch keeps the order it was sent in.
+ *  Zero-padded HH:MM:SS sorts as text. */
+export function randomDaytimes(
+  count: number,
+  random: () => number = Math.random,
+): string[] {
+  return Array.from({ length: count }, () => randomDaytime(random)).sort();
 }

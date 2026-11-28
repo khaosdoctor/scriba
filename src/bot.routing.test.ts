@@ -127,13 +127,13 @@ test("a message stream mode refuses to open over the other one", async () => {
   await harness.say("/task");
   assert.equal(
     first((await harness.say("/command")).texts("sendMessage")),
-    "📝 Task mode is open. Send /done to close it first, then /command.",
+    "Another mode is open. Send /done to close it first, then /command.",
   );
   await harness.say("/done");
   await harness.say("/command");
   assert.equal(
     first((await harness.say("/task")).texts("sendMessage")),
-    "🧭 Command mode is open. Send /done to close it first, then /task.",
+    "Another mode is open. Send /done to close it first, then /task.",
   );
 });
 
@@ -183,6 +183,51 @@ test("/done closes whichever mode is open, and says so when none is", async () =
     `🧭 Command mode off ${EM} back to journaling.`,
   );
   assert.equal(harness.bot.command.isOpen(), false);
+});
+
+test("backfill mode holds text, voice and photos until /done, then files them under the picked day", async () => {
+  const harness = await botHarness();
+  const rows = rowsOf(harness);
+  assert.match(
+    first((await harness.say("/backfill")).texts("sendMessage")) ?? "",
+    /^🗓 Backfill mode is on\./,
+  );
+  assert.equal(
+    first((await harness.say("/task")).texts("sendMessage")),
+    "Another mode is open. Send /done to close it first, then /task.",
+  );
+  await harness.say("rode to the lake");
+  await harness.media({
+    voice: { file_id: "v1", file_unique_id: "u1", duration: 3 },
+  });
+  await harness.media({
+    photo: [{ file_id: "p1", file_unique_id: "u2", width: 1, height: 1 }],
+  });
+  assert.equal(rows.length, 0);
+  const early = await harness.tap("bf:b:2026-08-14");
+  assert.equal(early.events.includes("repo.insertJot"), false);
+
+  const done = await harness.say("/done");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(done.texts("sendMessage"), [
+    "🗓 Backfill mode off. Which day did these 3 entries happen on?",
+  ]);
+  assert.equal(harness.bot.backfillMode.isOpen(), false);
+
+  const filed = await harness.tap("bf:b:2026-08-14");
+  assert.deepEqual(
+    rows.map((row) => [row.kind, row.note_path]),
+    [
+      ["text", "notes/daily notes/2026-08-14.md"],
+      ["audio", "notes/daily notes/2026-08-14.md"],
+      ["image", "notes/daily notes/2026-08-14.md"],
+    ],
+  );
+  const clocks = rows.map((row) => row.time.slice(0, 8));
+  assert.deepEqual(clocks, [...clocks].sort());
+  assert.deepEqual(filed.texts("editMessageText"), [
+    "🗓 Filing 3 entries under Fri 2026-08-14.",
+  ]);
 });
 
 // --- replies ---

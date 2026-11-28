@@ -9,6 +9,9 @@ export interface IntakeInput {
   rawText: string | null;
   fileId?: string;
   day?: string;
+  /** HH:MM:SS on `day`: a backfilled entry's made-up clock. Without it a jot filed under
+   *  another day takes that day's last second. */
+  time?: string;
 }
 
 export interface EditInput {

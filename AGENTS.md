@@ -376,9 +376,9 @@ Layers call downward only: presentation calls services, services call data. `dom
   to `parseTaskDraft`, since a rougher split beats no task. What comes back is the same
   confirmation card, so a fast add is still nothing written until you tap ✅. Bare
   `/taskadd` asks for the line, and that question deletes itself once answered.
-- **Task mode and command mode never run at once.** Both own the whole message stream, so
-  neither opens over the other (`Modes`, `services/modes.ts`), and the single `/done` (its
-  own view, `presentation/telegram/command/done.ts`, owned by neither mode) closes
+- **Task, command and backfill mode never run at once.** Each owns the whole message
+  stream, so none opens over another (`Modes`, `services/modes.ts`), and the single `/done`
+  (its own view, `presentation/telegram/command/done.ts`, owned by no mode) closes
   whichever is open.
 - **A menu screen is scaffolding, so it cleans itself up.** Every screen `/menu`,
   `/reprocess` and the task lists render carries one **✖ Close** that deletes the message
@@ -468,6 +468,21 @@ Layers call downward only: presentation calls services, services call data. `dom
   time and the words the rewrite replaced (kept in `jots.pre_move_text` by the first move,
   folded back into the source the same way). Later, the second opinion may move to a local decision model (Jeb on giskard,
   p(yes) >= 0.9); until then it is the judge model.
+- **`/backfill` holds a batch for one past day.** While the mode is open, text, voice,
+  photos and videos go to `BackfillModeService.collect` (`services/backfill-mode.ts`)
+  instead of intake: each is kept in memory and gets a 👀 reaction. Closing the mode, by
+  `/done` or the 15-minute idle timeout (the `onClose` given to `Modes.open`), sends the
+  day question (`batchCard`: yesterday and the three days before, `bf:b:<date>`,
+  **📅 Other day** as the shared calendar paged by `bf:p:<YYYY-MM>`, **🗑 Discard**
+  `bf:x`); `calendarRows` takes its callback refs (`jotCalendar`, `batchCalendar`) so both
+  flows draw the same grid. A pick runs every held message through the normal
+  `JotService.intake` in the order sent, with `day` and a `time` from `randomDaytimes`
+  (made-up 08:00-22:00 clocks, sorted ascending). Intake reads that clock as the jot's
+  `received_at` on the past day and writes the time as `backfilledTime`, so the lines read
+  `_09:24:00 (backfilled in <today>) ::_` and everything after (enrichment, edit, undo,
+  reprocess) is the usual flow. A pick or discard is refused while a new batch is being
+  collected, and an intake that throws is logged and skipped (its pending row self-heals in
+  the retry sweep). The batch lives in memory only: a restart before the pick drops it.
 - **Undo is a button on the finished status message.** A jot that reaches `done` (and any
   later edit that leaves it there) carries an ↩️ Undo button: `un:<jotId>`, handled by
   `removeView` in `presentation/telegram/journal/remove.ts`, which calls

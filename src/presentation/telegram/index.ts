@@ -2,6 +2,7 @@ import type { Api, Bot, Context } from "grammy";
 import { logger } from "../../libs/log.ts";
 import type { AdminService } from "../../services/admin.ts";
 import type { BackfillService } from "../../services/backfill.ts";
+import type { BackfillModeService } from "../../services/backfill-mode.ts";
 import type { CommandService } from "../../services/command.ts";
 import type { EditService } from "../../services/edits.ts";
 import type { HabitService } from "../../services/habits.ts";
@@ -36,6 +37,7 @@ export type ViewDeps = {
   edits: EditService;
   admin: AdminService;
   backfill: BackfillService;
+  backfillMode: BackfillModeService;
 };
 
 const describe = (ctx: Context) => ({

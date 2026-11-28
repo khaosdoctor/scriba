@@ -14,7 +14,7 @@ const INTRO = [
 
 const REFUSALS = {
   already: "📝 Task mode is already on. /done closes it.",
-  busy: "🧭 Command mode is open. Send /done to close it first, then /task.",
+  busy: "Another mode is open. Send /done to close it first, then /task.",
 };
 
 export async function openTaskMode(

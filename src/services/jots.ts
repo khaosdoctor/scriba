@@ -7,6 +7,7 @@ import {
   SQUASHABLE_KINDS,
 } from "../domain/jot/entity.ts";
 import {
+  backfilledTime,
   entryContent,
   isFollower,
   journalLine,
@@ -104,13 +105,17 @@ export class JotService {
 
   async intake(input: IntakeInput): Promise<void> {
     const { repo, obsidian, notifier } = this.deps;
-    const epochMs =
-      input.day && input.day !== plainDate(input.sentAt)
-        ? dayBounds(input.day)[1] - 1000
-        : input.sentAt;
+    const writtenOn = plainDate(input.sentAt);
+    const backdated = input.day && input.day !== writtenOn ? input.day : null;
+    const clock = backdated && input.time;
+    const epochMs = !backdated
+      ? input.sentAt
+      : clock
+        ? new Date(`${backdated}T${clock}`).getTime()
+        : dayBounds(backdated)[1] - 1000;
     const id = shortId();
     const date = plainDate(epochMs);
-    const time = plainTime(epochMs);
+    const time = clock ? backfilledTime(clock, writtenOn) : plainTime(epochMs);
     // dailyPath is pure (no REST call), so the row can be persisted even when Obsidian is
     // down. ensureDailyNote + the placeholder write happen after, and writeLine recreates
     // the note on flush, so a failed placeholder self-heals.

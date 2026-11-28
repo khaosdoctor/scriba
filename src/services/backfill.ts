@@ -17,6 +17,7 @@ import {
   backfillGuess,
   calendarRows,
   dayLabel,
+  jotCalendar,
   movedKeyboard,
   randomDaytime,
 } from "../libs/backfill.ts";
@@ -204,7 +205,7 @@ export class BackfillService {
   }
 
   calendar(jotId: string, month: string): Keyboard {
-    return keyboard(calendarRows(jotId, month, this.today()));
+    return keyboard(calendarRows(jotCalendar(jotId), month, this.today()));
   }
 
   isPast(date: string): boolean {

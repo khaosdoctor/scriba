@@ -13,6 +13,7 @@ import { sweep } from "./admin/sweep.ts";
 import { unreject } from "./admin/unreject.ts";
 import { unstick } from "./admin/unstick.ts";
 import { version } from "./admin/version.ts";
+import { backfillCommand } from "./backfill/mode.ts";
 import { commandMode } from "./command/command.ts";
 import { done } from "./command/done.ts";
 import { habitsCommand } from "./habits/command.ts";
@@ -49,6 +50,7 @@ export const COMMANDS: CommandView[] = [
   taskCommand,
   taskAddCommand,
   tasksCommand,
+  backfillCommand,
   done,
   deleteCommand,
   version,
