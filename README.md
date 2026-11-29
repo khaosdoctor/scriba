@@ -8,7 +8,7 @@ today's daily note, just because I am too lazy
 ## Assumptions
 
 - **One user.** It only answers one Telegram user id, and it only writes to one Obsidian vault.
-- **You run Obsidian with the Local REST API plugin**, reachable from wherever scriba runs.
+- **Your vault is served over MCP.** scriba reads and writes every note through an [mcpvault](https://www.npmjs.com/package/@bitbonsai/mcpvault) server behind an MCP gateway (Bifrost), with Obsidian Sync keeping the files in step with your devices. It needs a `write_binary` tool beside mcpvault's own for attachments, and `delete_note` exposed to its key.
 - **Your vault looks like mine.** Daily notes under `notes/daily notes`, a `## Journal` heading to write under, a `## Habits` checklist, a daily-note template and an assets folder. You can change all of it (check [Environment](#environment)), but the defaults match my vault.
 - **Tasks live in two notes.** One for work and one for personal, each with its tasks as a checklist under a single heading, tagged, with `[start:: yyyy-mm-dd]` (optional) and `[due:: yyyy-mm-dd]` (the deadline). That's the shape the Obsidian Tasks plugin queries, and you can configure the paths, headings and tags.
 - **The vault is in English.** If you send something in another language, it gets translated on the way in.
@@ -37,13 +37,13 @@ today's daily note, just because I am too lazy
 
 ## Setup
 
-You need Node 24, an always-on host with Docker, Obsidian running the Local REST API plugin,
+You need Node 24, an always-on host with Docker, the vault's MCP server behind a gateway,
 a Telegram bot, and a Claude subscription.
 
 1. **Make a Telegram bot.** Talk to [@BotFather](https://t.me/BotFather), create one and copy the token.
 2. **Find your Telegram user id.** Message [@userinfobot](https://t.me/userinfobot) or another raw message bot to get the id you want to allow.
 3. **Get a Claude token.** Run `claude setup-token` and copy the result.
-4. **Turn on the Obsidian Local REST API** plugin and copy its key. Take note of the URL it serves on (by default `https://127.0.0.1:27124`).
+4. **Get a key for the vault's MCP.** Create a virtual key for scriba on the gateway and note the endpoint URL (`OBSIDIAN_MCP_URL`, by default `https://bifrost.homelab.lsantos.me/mcp/default-full`).
 5. **Configure.** Run `cp .env.example .env` and fill it in. You need at least the four required variables, check [Environment](#environment) for the rest.
 6. **Run it.** `docker compose up -d` starts scriba and the transcription sidecar.
 7. **Say hi.** Message your bot and it should write to today's note. If nothing shows up, check `docker compose logs -f scriba`.
@@ -68,7 +68,7 @@ sequenceDiagram
     participant P as ProcessingService
     participant T as Transcriber<br/>(Groq / Parakeet)
     participant E as Enricher<br/>(Claude Agent)
-    participant O as Obsidian<br/>(Local REST API)
+    participant O as Obsidian vault<br/>(MCP via Bifrost)
 
     U->>B: message (text / voice / image / video)
     B->>O: append placeholder "⏳ ^id" under ## Journal
@@ -112,7 +112,7 @@ flowchart LR
 
 ## Environment
 
-Most variables are in [`.env.example`](./.env.example), with a comment explaining each. [`src/config.ts`](./src/config.ts) validates the app's own settings and holds their defaults, and a few are read elsewhere: `CLAUDE_CODE_OAUTH_TOKEN` by the Claude Agent SDK, `LOG_LEVEL` and `LOG_JSON` by the logger, and `GIT_SHA` at boot. Four are required (`TELEGRAM_BOT_TOKEN`, `ALLOWED_TELEGRAM_USER_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `OBSIDIAN_API_KEY`), and the rest have working defaults.
+Most variables are in [`.env.example`](./.env.example), with a comment explaining each. [`src/config.ts`](./src/config.ts) validates the app's own settings and holds their defaults, and a few are read elsewhere: `CLAUDE_CODE_OAUTH_TOKEN` by the Claude Agent SDK, `LOG_LEVEL` and `LOG_JSON` by the logger, and `GIT_SHA` at boot. Four are required (`TELEGRAM_BOT_TOKEN`, `ALLOWED_TELEGRAM_USER_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `OBSIDIAN_MCP_KEY`), and the rest have working defaults.
 
 ## Develop
 

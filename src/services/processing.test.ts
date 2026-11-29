@@ -588,8 +588,8 @@ async function world(testContext: TestContext, options: WorldOptions = {}) {
     appendJournalLine: async (_d: string, line: string) => {
       note = insertJournalLine(note, "Journal", line);
     },
-    saveAsset: async (name: string, bytes: Uint8Array, mime: string) => {
-      calls.push(`saveAsset:${name}:${bytes.length}:${mime}`);
+    saveAsset: async (name: string, bytes: Uint8Array) => {
+      calls.push(`saveAsset:${name}:${bytes.length}`);
       assets.push(name);
       return `assets/${name}`;
     },
@@ -975,7 +975,7 @@ test("an image with a caption is saved to the vault, embedded, and never sent to
 
   assert.deepEqual(testWorld.calls, [
     "download:photo-file",
-    "saveAsset:2026-08-16_100000_abcd1234.jpg:3:image/jpeg",
+    "saveAsset:2026-08-16_100000_abcd1234.jpg:3",
   ]);
   const row = await testWorld.repo.getJot("abcd1234");
   assert.equal(row?.asset_path, "assets/2026-08-16_100000_abcd1234.jpg");
@@ -996,7 +996,7 @@ test("a captionless image gets a vision caption that becomes its entry text", as
 
   assert.deepEqual(testWorld.calls, [
     "download:photo-file",
-    "saveAsset:2026-08-16_100000_abcd1234.jpg:3:image/jpeg",
+    "saveAsset:2026-08-16_100000_abcd1234.jpg:3",
     "describeImage:3:image/jpeg",
   ]);
   assert.equal(
@@ -1039,7 +1039,7 @@ test("a video is saved and embedded but never transcribed, captioned or enriched
 
   assert.deepEqual(testWorld.calls, [
     "download:video-file",
-    "saveAsset:2026-08-16_100000_abcd1234.mp4:3:video/mp4",
+    "saveAsset:2026-08-16_100000_abcd1234.mp4:3",
   ]);
   assert.deepEqual(testWorld.enriched, []);
   const row = await testWorld.repo.getJot("abcd1234");

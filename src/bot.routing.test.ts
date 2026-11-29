@@ -146,16 +146,6 @@ test("a second /command while it is open sends nothing and keeps the session", a
   assert.equal(harness.bot.command.sessionId, "previous-session");
 });
 
-test("/command is refused without a vault path", async () => {
-  const harness = await botHarness();
-  harness.bot.command.deps.agent = { enabled: false };
-  assert.equal(
-    first((await harness.say("/command")).texts("sendMessage")),
-    `⚠️ command mode needs SCRIBA_VAULT_HOST_PATH ${EM} the vault isn't mounted.`,
-  );
-  assert.equal(harness.bot.command.isOpen(), false);
-});
-
 test("/task while task mode is on says so, and keeps it on", async () => {
   const harness = await botHarness();
   await harness.say("/task");

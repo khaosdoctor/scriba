@@ -177,9 +177,7 @@ async function home(ctx: Tap, settings: SettingsService): Promise<void> {
       `🔗 ${pairs.length} word→note pair(s) always linked.`,
       `🔇 ${stopwords.length} word(s) never become a wikilink.`,
       `🚫 ${rejections.length} word→note pair(s) rejected.`,
-      index.enabled
-        ? `📇 vault index: ${index.aliases} alias(es) across ${index.files} note(s).`
-        : "📇 vault index disabled — nothing is being linked.",
+      `📇 vault index: ${index.aliases} alias(es) across ${index.files} note(s).`,
     ].join("\n"),
     { reply_markup: withClose(kb, MENU_CLOSE) },
   );

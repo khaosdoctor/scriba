@@ -1,22 +1,13 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
+import { serve } from "../../test/obsidian-server.ts";
+import { ObsidianConnection } from "../connections/obsidian.ts";
 import type { ObsidianClient } from "./notes.ts";
-import { isInsideRoot, VaultRepository } from "./vault.ts";
+import { VaultRepository, vaultPath } from "./vault.ts";
 
-/** A vault with one note, plus a secret outside it and a symlink pointing at that secret. */
-async function fixture() {
-  const base = await mkdtemp(join(tmpdir(), "scriba-vault-"));
-  const root = join(base, "vault");
-  await mkdir(join(root, "notes"), { recursive: true });
-  await writeFile(join(root, "notes", "a.md"), "# A\nhello vault\n");
-  await writeFile(join(base, "secret.md"), "TELEGRAM_BOT_TOKEN=hunter2");
-  await symlink(join(base, "secret.md"), join(root, "escape.md")).catch(
-    () => {},
-  );
+/** A vault behind the fake MCP, with the writes and deletes recorded instead of sent. */
+async function fixture(initial: Iterable<[string, string]> = []) {
+  const fake = await serve([["notes/a.md", "# A\nhello vault\n"], ...initial]);
   const written: { path: string; content: string }[] = [];
   const deleted: string[] = [];
   const obsidian = {
@@ -27,322 +18,184 @@ async function fixture() {
       deleted.push(path);
     },
   } as unknown as ObsidianClient;
+  const vault = new ObsidianConnection({ url: fake.url, key: "vk" });
   return {
-    base,
-    root,
+    fake,
     written,
     deleted,
-    tools: new VaultRepository(root, obsidian),
-    cleanup: () => rm(base, { recursive: true, force: true }),
+    tools: new VaultRepository(vault, obsidian),
   };
 }
 
-test("vault tools read inside the vault and refuse every way out of it", async () => {
-  const vaultFixture = await fixture();
-  try {
-    assert.match(await vaultFixture.tools.read("notes/a.md"), /hello vault/);
-    assert.match(await vaultFixture.tools.listNotes(), /notes\/a\.md/);
-    assert.match(await vaultFixture.tools.searchNotes("hello"), /notes\/a\.md/);
-
-    // None of the refusals leaks the file's contents in the error.
-    for (const bad of [
-      "../secret.md",
-      "notes/../../secret.md",
-      "/etc/passwd",
-      "escape.md", // symlink pointing outside the vault
-    ]) {
-      await assert.rejects(
-        () => vaultFixture.tools.read(bad),
-        (err: Error) => {
-          assert.doesNotMatch(err.message, /hunter2/);
-          return /escapes the vault|ENOENT|no such file/i.test(err.message);
-        },
-        `expected ${bad} to be refused`,
-      );
-    }
-
-    // Writes are path-checked the same way, and go through the REST client (the mount is
-    // read-only), with .md added when it's missing.
-    await vaultFixture.tools.write("notes/new", "body");
-    assert.deepEqual(vaultFixture.written, [
-      { path: "notes/new.md", content: "body" },
-    ]);
-    await assert.rejects(
-      () => vaultFixture.tools.write("../evil", "x"),
-      /escapes the vault/,
-    );
-  } finally {
-    await vaultFixture.cleanup();
-  }
+test("vault tools read, list and search through the MCP", async () => {
+  const { tools } = await fixture();
+  assert.match(await tools.read("notes/a.md"), /hello vault/);
+  assert.match(await tools.read("/notes/a"), /hello vault/); // .md and leading slash
+  assert.match(await tools.listNotes(), /notes\/a\.md/);
+  assert.match(await tools.searchNotes("hello"), /^notes\/a\.md: hello vault$/);
+  await assert.rejects(
+    () => tools.read("notes/b.md"),
+    /note not found: notes\/b\.md/,
+  );
 });
 
-test("a path that is blank, holds a NUL or goes through a symlinked folder is refused", async () => {
-  const vaultFixture = await fixture();
-  try {
-    await symlink(vaultFixture.base, join(vaultFixture.root, "out")).catch(
-      () => {},
-    );
-    await assert.rejects(
-      () => vaultFixture.tools.read("  "),
-      /path is required/,
-    );
-    await assert.rejects(
-      () => vaultFixture.tools.read("a\0b.md"),
-      /invalid path/,
-    );
-    await assert.rejects(
-      () => vaultFixture.tools.write("out/new.md", "x"),
-      /escapes the vault via a symlink/,
-    );
-    assert.deepEqual(vaultFixture.written, []);
-  } finally {
-    await vaultFixture.cleanup();
-  }
+test("a path that is blank, holds a NUL or climbs out of the vault is refused before a call", async () => {
+  const { fake, tools } = await fixture();
+  const before = fake.seen.length;
+  for (const bad of ["", "  ", "a\0b", "../secret.md", "notes/../../x.md"])
+    await assert.rejects(() => tools.read(bad), /required|invalid|escapes/);
+  assert.equal(fake.seen.length, before);
+  assert.equal(vaultPath("/notes/a.md"), "notes/a.md");
 });
 
 test("write keeps an explicit extension and delete goes through Obsidian", async () => {
-  const vaultFixture = await fixture();
-  try {
-    assert.equal(
-      await vaultFixture.tools.write("notes/x.md", "abc"),
-      "wrote notes/x.md (3 characters)",
-    );
-    assert.equal(
-      await vaultFixture.tools.delete("notes/old"),
-      "deleted notes/old.md",
-    );
-    assert.deepEqual(vaultFixture.deleted, ["notes/old.md"]);
-    await assert.rejects(
-      () => vaultFixture.tools.delete("../a"),
-      /escapes the vault/,
-    );
-    assert.deepEqual(vaultFixture.deleted, ["notes/old.md"]);
-  } finally {
-    await vaultFixture.cleanup();
-  }
+  const { tools, written, deleted } = await fixture();
+  assert.equal(
+    await tools.write("notes/x.md", "abc"),
+    "wrote notes/x.md (3 characters)",
+  );
+  assert.equal(
+    await tools.write("notes/y", "z"),
+    "wrote notes/y.md (1 characters)",
+  );
+  assert.deepEqual(
+    written.map((write) => write.path),
+    ["notes/x.md", "notes/y.md"],
+  );
+  assert.equal(await tools.delete("notes/old"), "deleted notes/old.md");
+  await assert.rejects(() => tools.delete("../a"), /escapes the vault/);
+  assert.deepEqual(deleted, ["notes/old.md"]);
 });
 
-test("listing skips dot folders and symlinks, takes one note path and reports an empty folder", async () => {
-  const vaultFixture = await fixture();
-  try {
-    await mkdir(join(vaultFixture.root, ".obsidian"));
-    await writeFile(
-      join(vaultFixture.root, ".obsidian", "hidden.md"),
-      "hidden",
-    );
-    await mkdir(join(vaultFixture.root, "empty"));
-    assert.equal(await vaultFixture.tools.listNotes(), "notes/a.md");
-    assert.equal(
-      await vaultFixture.tools.listNotes("notes/a.md"),
-      "notes/a.md",
-    );
-    assert.equal(
-      await vaultFixture.tools.listNotes("empty"),
-      "(no notes here)",
-    );
-  } finally {
-    await vaultFixture.cleanup();
-  }
+test("listing skips dot folders and non-notes, takes one note path and reports an empty folder", async () => {
+  const { tools } = await fixture([
+    [".obsidian/hidden.md", "hidden"],
+    ["files/pic.png", "binary"],
+  ]);
+  assert.equal(await tools.listNotes(), "notes/a.md");
+  assert.equal(await tools.listNotes("notes/a.md"), "notes/a.md");
+  assert.equal(await tools.listNotes("files"), "(no notes here)");
+  assert.equal(await tools.listNotes("nowhere"), "(no notes here)");
 });
 
 test("a long listing is cut at 400 notes and says how many are hidden", async () => {
-  const vaultFixture = await fixture();
-  try {
-    await mkdir(join(vaultFixture.root, "many"));
-    for (let index = 0; index < 405; index++)
-      await writeFile(join(vaultFixture.root, "many", `n${index}.md`), "x");
-    const out = await vaultFixture.tools.listNotes("many");
-    assert.equal(out.split("\n").length, 401);
-    assert.match(out, /… 5 more not shown; narrow the directory/);
-  } finally {
-    await vaultFixture.cleanup();
-  }
+  const notes: [string, string][] = Array.from({ length: 405 }, (_, i) => [
+    `many/n${i}.md`,
+    "x",
+  ]);
+  const { tools } = await fixture(notes);
+  const out = await tools.listNotes("many");
+  assert.equal(out.split("\n").length, 401);
+  assert.match(out, /… 5 more not shown; narrow the directory/);
 });
 
 test("read truncates a note over 200000 characters", async () => {
-  const vaultFixture = await fixture();
-  try {
-    await writeFile(
-      join(vaultFixture.root, "notes", "big.md"),
-      "a".repeat(200_050),
-    );
-    const out = await vaultFixture.tools.read("notes/big.md");
-    assert.equal(
-      out,
-      `${"a".repeat(200_000)}\n… (truncated at 200000 characters)`,
-    );
-  } finally {
-    await vaultFixture.cleanup();
-  }
+  const { tools } = await fixture([["notes/big.md", "a".repeat(200_050)]]);
+  assert.equal(
+    await tools.read("notes/big.md"),
+    `${"a".repeat(200_000)}\n… (truncated at 200000 characters)`,
+  );
 });
 
-test("search needs a query, reports no match and stops at 60 hits", async () => {
-  const vaultFixture = await fixture();
-  try {
-    await assert.rejects(
-      () => vaultFixture.tools.searchNotes("  "),
-      /query is required/,
-    );
-    assert.equal(
-      await vaultFixture.tools.searchNotes("zzz"),
-      'no note matches "zzz"',
-    );
-    await mkdir(join(vaultFixture.root, "hits"));
-    for (let index = 0; index < 65; index++)
-      await writeFile(
-        join(vaultFixture.root, "hits", `h${index}.md`),
-        "first\nNeedle here\n",
-      );
-    const out = await vaultFixture.tools.searchNotes("needle", "hits");
-    const lines = out.split("\n");
-    assert.equal(lines.length, 60);
-    assert.match(lines[0]!, /^hits\/h\d+\.md: Needle here$/);
-  } finally {
-    await vaultFixture.cleanup();
-  }
+test("search needs a query, reports no match, stays in its folder and stops at 20 hits", async () => {
+  const hits: [string, string][] = Array.from({ length: 25 }, (_, i) => [
+    `hits/h${i}.md`,
+    "first\nNeedle here\n",
+  ]);
+  const { tools } = await fixture([...hits, ["other/o.md", "needle"]]);
+  await assert.rejects(() => tools.searchNotes("  "), /query is required/);
+  assert.equal(await tools.searchNotes("zzz"), 'no note matches "zzz"');
+  const lines = (await tools.searchNotes("needle", "hits")).split("\n");
+  assert.equal(lines.length, 20);
+  assert.match(lines[0] ?? "", /^hits\/h\d+\.md: Needle here$/);
 });
 
 test("the agent lists a folder named internal that the link index skips", async () => {
-  const vaultFixture = await fixture();
+  const { tools } = await fixture([["internal/tpl.md", "template"]]);
+  assert.match(await tools.listNotes("internal"), /internal\/tpl\.md/);
+  await tools.rebuild();
+  assert.ok(!tools.list().some((entry) => entry.note === "tpl"));
+  assert.ok(tools.list().some((entry) => entry.note === "a"));
+});
+
+test("rebuild indexes titles and aliases, skipping non-notes and dot folders", async () => {
+  const { tools } = await fixture([
+    ["Norway.md", "---\naliases: [no, Noruega]\n---\nbody"],
+    ["Fume Extractor.md", '---\naliases:\n  - Fume\n  - "Extractor"\n---\n'],
+    ["Empty.md", "---\naliases: []\n---\n"],
+    ["notes.txt", "ignored"],
+    [".obsidian/hidden.md", "hidden"],
+  ]);
+  assert.equal(await tools.rebuild(), 4);
+  assert.deepEqual(tools.stats(), { files: 4, aliases: 8 });
+  const has = (note: string, alias: string) =>
+    tools.list().some((entry) => entry.note === note && entry.alias === alias);
+  assert.ok(has("Norway", "Norway"));
+  assert.ok(has("Norway", "Noruega"));
+  assert.ok(has("Fume Extractor", "Extractor"));
+  assert.ok(has("a", "a"));
+  assert.ok(has("Empty", "Empty"));
+});
+
+test("rebuild is incremental: only changed notes are read, and adds, edits and deletes show", async () => {
+  const { fake, tools } = await fixture([
+    ["A.md", "---\naliases: [aa]\n---\n"],
+  ]);
+  const reads = () =>
+    fake.seen.filter((call) => call.tool === "read_multiple_notes").length;
+  assert.equal(await tools.rebuild(), 2);
+  assert.ok(tools.list().some((entry) => entry.alias === "aa"));
+
+  const before = reads();
+  await tools.rebuild();
+  assert.equal(reads(), before); // nothing moved, nothing read
+
+  fake.vault.set("B.md", "body");
+  fake.vault.set("A.md", "---\naliases: [bb]\n---\n");
+  assert.equal(await tools.rebuild(), 3);
+  assert.ok(tools.list().some((entry) => entry.note === "B"));
+  assert.ok(tools.list().some((entry) => entry.alias === "bb"));
+  assert.ok(!tools.list().some((entry) => entry.alias === "aa"));
+
+  fake.vault.delete("B.md");
+  assert.equal(await tools.rebuild(), 2);
+  assert.ok(!tools.list().some((entry) => entry.note === "B"));
+});
+
+test("overlapping rebuilds share one pass", async () => {
+  const { tools } = await fixture();
+  const first = tools.rebuild();
+  assert.equal(tools.rebuild(), first);
+  assert.equal(await first, 1);
+});
+
+test("startIndex builds at once, refreshes on its timer and logs a failure instead of throwing", async () => {
+  const { fake, tools } = await fixture();
+  tools.startIndex(50);
   try {
-    await mkdir(join(vaultFixture.root, "internal"));
-    await writeFile(join(vaultFixture.root, "internal", "tpl.md"), "template");
-    assert.match(
-      await vaultFixture.tools.listNotes("internal"),
-      /internal\/tpl\.md/,
-    );
-    await vaultFixture.tools.rebuild();
-    assert.ok(!vaultFixture.tools.list().some((entry) => entry.note === "tpl"));
-    assert.ok(vaultFixture.tools.list().some((entry) => entry.note === "a"));
+    for (let tries = 0; tries < 40 && !tools.stats().files; tries++)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(tools.stats().files, 1);
+    fake.vault.set("New.md", "new");
+    for (let tries = 0; tries < 40 && tools.stats().files < 2; tries++)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(tools.stats().files, 2);
+    // A gateway that stays down fails the pass; the timer keeps going.
+    fake.down(502, 1_000);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    fake.down(502, 0);
   } finally {
-    await vaultFixture.cleanup();
+    tools.stopIndex();
   }
 });
 
-test("isInsideRoot accepts the root and its children, rejects siblings", () => {
-  assert.equal(isInsideRoot("/vault", "/vault"), true);
-  assert.equal(isInsideRoot("/vault", "/vault/notes/a.md"), true);
-  assert.equal(isInsideRoot("/vault/", "/vault/a.md"), true);
-  assert.equal(isInsideRoot("/vault", "/vault-other/a.md"), false); // prefix, not child
-  assert.equal(isInsideRoot("/vault", "/etc/passwd"), false);
-  assert.equal(isInsideRoot("", "/vault/a.md"), false);
-});
-
-test("a vault path that isn't configured disables the tools", async () => {
-  const tools = new VaultRepository(null, {} as ObsidianClient);
-  assert.equal(tools.enabled, false);
-  await assert.rejects(() => tools.read("x.md"), /not configured/);
-});
-
-test("ids used for confirmations are unguessable enough", () => {
-  // Sanity: the confirm ids come from shortId (4 random bytes), not a counter.
-  const confirmId = randomBytes(4).toString("hex");
-  assert.match(confirmId, /^[0-9a-f]{8}$/);
-});
-
-test("empty vault path yields no candidates", async () => {
-  const idx = new VaultRepository(null, {} as ObsidianClient);
-  assert.equal(await idx.rebuild(), 0);
-  assert.deepEqual(idx.list(), []);
-  idx.startIndex();
-  assert.deepEqual(idx.stats(), { enabled: false, files: 0, aliases: 0 });
-  idx.stopIndex();
-});
-
-test("rebuild indexes titles + inline and block aliases, skips non-md/dotfiles", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "scriba-idx-"));
-  try {
-    await writeFile(
-      join(dir, "Norway.md"),
-      "---\naliases: [no, Noruega]\n---\nbody",
-    );
-    await writeFile(
-      join(dir, "Fume Extractor.md"),
-      '---\naliases:\n  - Fume\n  - "Extractor"\n---\n',
-    );
-    await writeFile(join(dir, "Plain.md"), "no frontmatter here");
-    await writeFile(join(dir, "Empty.md"), "---\naliases: []\n---\n");
-    await writeFile(join(dir, "notes.txt"), "ignored"); // non-md
-    await mkdir(join(dir, ".obsidian"));
-    await writeFile(join(dir, ".obsidian", "hidden.md"), "hidden"); // dotdir skipped
-
-    const idx = new VaultRepository(dir, {} as ObsidianClient);
-    const count = await idx.rebuild();
-    assert.equal(count, 4); // four .md files, dotdir ignored
-    assert.deepEqual(idx.stats(), { enabled: true, files: 4, aliases: 8 });
-
-    const entries = idx.list();
-    const has = (note: string, alias: string) =>
-      entries.some((entry) => entry.note === note && entry.alias === alias);
-    assert.ok(has("Norway", "Norway")); // title is always an alias
-    assert.ok(has("Norway", "no")); // inline
-    assert.ok(has("Norway", "Noruega"));
-    assert.ok(has("Fume Extractor", "Fume")); // block form
-    assert.ok(has("Fume Extractor", "Extractor")); // quotes stripped
-    assert.ok(has("Plain", "Plain")); // title only
-    assert.ok(has("Empty", "Empty"));
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-const poll = async (cond: () => boolean, tries = 40, ms = 100) => {
-  for (let attempt = 0; attempt < tries; attempt++) {
-    if (cond()) return;
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  }
-};
-
-test("startIndex() scans initially and reflects later changes", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "scriba-watch-"));
-  const idx = new VaultRepository(dir, {} as ObsidianClient);
-  try {
-    await writeFile(join(dir, "Seed.md"), "seed");
-    idx.startIndex(300); // short periodic backstop → deterministic regardless of watch timing
-    await poll(() => idx.list().some((entry) => entry.note === "Seed"));
-    assert.ok(idx.list().some((entry) => entry.note === "Seed"));
-
-    await writeFile(join(dir, "New.md"), "new");
-    await poll(() => idx.list().some((entry) => entry.note === "New"));
-    assert.ok(idx.list().some((entry) => entry.note === "New"));
-  } finally {
-    idx.stopIndex();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("startIndex() survives a vault folder that cannot be watched", async () => {
-  const dir = join(await mkdtemp(join(tmpdir(), "scriba-nowatch-")), "missing");
-  const idx = new VaultRepository(dir, {} as ObsidianClient);
-  try {
-    idx.startIndex(300);
-    assert.equal(await idx.rebuild(), 0);
-  } finally {
-    idx.stopIndex();
-  }
-});
-
-test("rebuild is incremental: reflects adds, edits, and deletes", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "scriba-inc-"));
-  try {
-    await writeFile(join(dir, "A.md"), "---\naliases: [aa]\n---\n");
-    const idx = new VaultRepository(dir, {} as ObsidianClient);
-    assert.equal(await idx.rebuild(), 1);
-    assert.ok(idx.list().some((entry) => entry.alias === "aa"));
-
-    await writeFile(join(dir, "B.md"), "body"); // add
-    assert.equal(await idx.rebuild(), 2);
-    assert.ok(idx.list().some((entry) => entry.note === "B"));
-
-    await writeFile(join(dir, "A.md"), "---\naliases: [bb]\n---\n"); // edit
-    await idx.rebuild();
-    assert.ok(idx.list().some((entry) => entry.alias === "bb"));
-    assert.ok(!idx.list().some((entry) => entry.alias === "aa"));
-
-    await rm(join(dir, "B.md")); // delete
-    assert.equal(await idx.rebuild(), 1);
-    assert.ok(!idx.list().some((entry) => entry.note === "B"));
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+test("a gateway that is down at boot fails the first build without throwing", async () => {
+  const vault = new ObsidianConnection({
+    url: "http://127.0.0.1:1/mcp",
+    key: "vk",
+  });
+  const tools = new VaultRepository(vault, {} as ObsidianClient);
+  tools.startIndex(60_000);
+  tools.stopIndex();
+  await assert.rejects(() => tools.rebuild());
 });

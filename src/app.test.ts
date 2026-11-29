@@ -18,8 +18,7 @@ import type { SwitchNotifier } from "./services/enrich.ts";
 const env = {
   TELEGRAM_BOT_TOKEN: "t",
   ALLOWED_TELEGRAM_USER_ID: "1",
-  OBSIDIAN_API_KEY: "o",
-  SCRIBA_VAULT_HOST_PATH: "",
+  OBSIDIAN_MCP_KEY: "o",
 };
 
 type Scriba = Awaited<ReturnType<typeof createScriba>>;

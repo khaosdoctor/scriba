@@ -41,11 +41,11 @@ const TURN_SILENCE_MS = 5 * 60_000;
 
 const WORKING = "🧭 Working…";
 
-export type CommandOpen = "opened" | "already" | "busy" | "noVault";
+export type CommandOpen = "opened" | "already" | "busy";
 type Decision = (allow: boolean) => void;
 
 export interface CommandDeps {
-  agent: Pick<AgentService, "enabled" | "startQuery">;
+  agent: Pick<AgentService, "startQuery">;
   notifier: Pick<Notifier, "send" | "edit">;
   modes: Modes;
 }
@@ -92,14 +92,10 @@ export class CommandService {
   }
 
   open(): CommandOpen {
-    const { modes, agent } = this.deps;
+    const { modes } = this.deps;
     if (modes.isOpen("task")) {
       log.warn("command mode refused — task mode is open");
       return "busy";
-    }
-    if (!agent.enabled) {
-      log.warn("command mode unavailable — no vault path configured");
-      return "noVault";
     }
     if (modes.open("command", () => this.close()) === "already")
       return "already";

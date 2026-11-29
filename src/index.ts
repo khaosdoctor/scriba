@@ -30,7 +30,7 @@ async function main(): Promise<void> {
   log.info(
     {
       dbPath: config.dbPath,
-      vaultIndex: config.vaultPath ?? "(none — REST fallback)",
+      obsidianMcp: config.obsidian.url,
       port: config.telegram.port,
       logLevel: level,
     },

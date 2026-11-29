@@ -56,11 +56,11 @@ Layers call downward only: presentation calls services, services call data. `dom
   write queries anywhere else: add a method to the repository. Vault operations
   live here too: `ObsidianClient` (`notes.ts`, the note operations and the per-note lock,
   over `ObsidianConnection`), `TaskNoteRepository` (`task-notes.ts`, the two task notes) and `VaultRepository` (`vault.ts`,
-  the read-only mount and the link index).
+  the agent's vault reads and the link index, all over the same MCP session).
 - **External clients live in `data/connections/`.** One client per source, with no business
   operations: `openDb` (`sqlite.ts`, knex and migrations), `GroqTranscriber` and
-  `groqChat` (`groq.ts`), `ObsidianConnection` (`obsidian.ts`, the REST API
-  and its TLS dispatcher), `ParakeetTranscriber` (`parakeet.ts`), `WebService` (`web.ts`),
+  `groqChat` (`groq.ts`), `ObsidianConnection` (`obsidian.ts`, the vault's MCP
+  client, see below), `ParakeetTranscriber` (`parakeet.ts`), `WebService` (`web.ts`),
   `GithubReleases` (`github.ts`), `TelegramFiles` (`telegram-files.ts`, `getFile` and the
   download URL that carries the bot token) and `sdkQuery` (`anthropic.ts`, the Agent SDK's
   `query`, which also re-exports `createSdkMcpServer`, `tool` and the SDK types, and builds
@@ -105,6 +105,20 @@ Layers call downward only: presentation calls services, services call data. `dom
 - **No tokens for control flow.** Batch timing, retry classification, candidate filtering,
   language routing must not call the model. The agent is only for enrichment, translation,
   image captioning, freeform edits, and the past-day second opinion.
+- **The vault is reached only through MCP.** Every read and write goes to the obsidian MCP
+  (mcpvault behind Bifrost, `OBSIDIAN_MCP_URL`, scriba's own virtual key in
+  `OBSIDIAN_MCP_KEY` sent as `x-bf-vk`), through `ObsidianConnection`. There is no mount
+  and no REST API: Obsidian Sync keeps the container's files in step with every device,
+  and a git loop commits them, so never write the vault any other way. Bifrost prefixes
+  each tool (`obsidian_default_files-read_note`), so tools are found by the name at the
+  end. Notes are read with `read_note_lines` (byte for byte; `read_note` splits the
+  frontmatter off) and written with `write_note` without its `frontmatter` argument
+  (which would re-serialize the YAML). Attachments go through `write_binary` (base64),
+  deletes through `delete_note` into the vault's `.trash/`. A call that throws is retried
+  once on a fresh session; a tool's own `isError` answer is not. The link index has no
+  watcher over MCP: it rebuilds every 10 minutes, reading only the frontmatter of notes
+  whose mtime moved (`get_notes_info`, then `read_multiple_notes` ten at a time).
+  `src/test/obsidian-server.ts` is a loopback fake of that server for the tests.
 - **Vault is English.** Voice is transcribed by Groq when `GROQ_API_KEY` is set, and by
   the always-on Parakeet sidecar when Groq fails or there is no key
   (`FallbackTranscriber`); non-English is translated in (Groq `/translations`, or the
@@ -263,13 +277,12 @@ Layers call downward only: presentation calls services, services call data. `dom
   the host — `Bash`, `Read`, `Write`, `Glob`, `Grep`, `Task` and friends are all in
   `disallowedTools`, and `canUseTool` denies anything not on the allowlist regardless.
   What it has is six custom in-process tools (`createSdkMcpServer` + `tool()` from the agent
-  SDK) in `AgentService` (`services/agent.ts`): `vault_list`/`vault_read`/`vault_search` off
-  the read-only mount, `vault_write`/`vault_delete` through Obsidian's REST API (the mount
-  can't be written), both through `VaultRepository` (`data/repositories/vault.ts`), and
-  `web_fetch` through `WebService` (`data/connections/web.ts`), plus the SDK's `WebSearch`
-  for research. Every path goes through `VaultRepository.safePath`: string containment
-  (`isInsideRoot`) **and** a realpath check, so
-  neither `../` nor a symlink inside the vault gets out. `web_fetch` is http(s) only,
+  SDK) in `AgentService` (`services/agent.ts`): `vault_list`/`vault_read`/`vault_search`/
+  `vault_write`/`vault_delete`, all through `VaultRepository` (`data/repositories/vault.ts`)
+  over the vault's MCP, and `web_fetch` through `WebService` (`data/connections/web.ts`),
+  plus the SDK's `WebSearch` for research. Every path goes through `vaultPath`, which
+  refuses a blank path, a NUL and any `..` segment before a call is made; the MCP server
+  refuses anything resolving outside the vault itself, symlinks included. `web_fetch` is http(s) only,
   re-checks every redirect hop, and refuses anything resolving to a private address: the bot
   sits inside a LAN of unauthenticated services, so fetching must not become a way to read
   them. Writes and deletes stop for a Telegram ✅/❌ confirmation (`canUseTool` awaits the

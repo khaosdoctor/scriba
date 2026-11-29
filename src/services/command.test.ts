@@ -85,11 +85,10 @@ const result = (text?: string, subtype = "success") => ({
 
 type Sent = { text: string; id: number; opts: any };
 
-/** A controller wired to a chat that only records, opened unless the vault is missing. */
+/** A controller wired to a chat that only records, opened. */
 async function harness(
   feedEditMs = 0,
   turnSilenceMs = 30_000,
-  vaultEnabled = true,
   idleMs = 60_000,
 ) {
   const sent: Sent[] = [];
@@ -111,7 +110,7 @@ async function harness(
       edits.push({ msg, text, opts });
     },
   };
-  const vault = { enabled: vaultEnabled };
+  const vault = {};
   const web = { fetchPage: async () => "# AI Writing Tropes to Avoid\nnope" };
   const agent = new FakeAgent();
   const service = new AgentService(
@@ -512,7 +511,6 @@ test("a session nobody talks to closes itself: in-flight prompts are answered an
   const { command, agent, say, replies, edits, notices } = await harness(
     0,
     30_000,
-    true,
     IDLE,
   );
   await say("first");
@@ -672,12 +670,6 @@ test("a second /command while a turn is running leaves the turn, the queue and t
   await settle();
   assert.deepEqual(agent.prompts, ["first", "second"]);
   assert.equal(command.sessionId, "s1");
-});
-
-test("command mode refuses to open without a mounted vault", async () => {
-  const { command, opened } = await harness(0, 30_000, false);
-  assert.equal(opened, "noVault");
-  assert.equal(command.isOpen(), false);
 });
 
 test("a result that gave up with no text, and an empty success, say so", async () => {

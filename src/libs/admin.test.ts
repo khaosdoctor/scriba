@@ -117,7 +117,7 @@ test("formatStatus summarises health", () => {
     },
     queueDepth: 3,
     transcriber: "local",
-    links: { enabled: true, files: 5, aliases: 9 },
+    links: { files: 5, aliases: 9 },
     version: "1.2.3",
     sha: "abcdef1234",
     uptimeMs: 90_000,
@@ -146,26 +146,6 @@ test("formatHealth caps a long error", () => {
     { name: "obsidian", up: false, latencyMs: 40, error: "x ".repeat(200) },
   ]);
   assert.ok(out.split("\n")[1]!.length < 180);
-});
-
-test("formatStatus shows a disabled link index", () => {
-  const out = formatStatus({
-    counts: {
-      pending: 0,
-      processing: 0,
-      done: 0,
-      failed: 0,
-      abandoned: 0,
-      deleted: 0,
-    },
-    queueDepth: 0,
-    transcriber: "remote",
-    links: { enabled: false, files: 0, aliases: 0 },
-    version: "1",
-    sha: "0000000",
-    uptimeMs: 0,
-  });
-  assert.match(out, /Link index: disabled/);
 });
 
 test("formatListPage clamps the page and footers what is off screen", () => {

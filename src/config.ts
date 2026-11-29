@@ -21,17 +21,12 @@ const EnvObject = z.object({
   // Parakeet is the last step for voice, so a blank or broken URL fails at boot.
   PARAKEET_URL: z.url().default("http://parakeet:5092/v1/audio/transcriptions"),
 
-  OBSIDIAN_API_URL: z
-    .string()
-    .default("https://127.0.0.1:27124")
-    .transform((url) => url.replace(/\/$/, "")),
-  OBSIDIAN_API_KEY: z.string().min(1),
-  // Skip TLS verification for a non-loopback Obsidian URL (self-signed cert on a
-  // trusted LAN, e.g. the homelab deploy). Loopback always skips regardless.
-  OBSIDIAN_INSECURE_TLS: z
-    .enum(["true", "false"])
-    .default("false")
-    .transform((value) => value === "true"),
+  // Every vault read and write goes through the obsidian MCP behind Bifrost, which needs
+  // scriba's own virtual key. The full endpoint is the one that also exposes delete_note.
+  OBSIDIAN_MCP_URL: z
+    .url()
+    .default("https://bifrost.homelab.lsantos.me/mcp/default-full"),
+  OBSIDIAN_MCP_KEY: z.string().trim().min(1),
   DAILY_NOTES_DIR: z.string().default("notes/daily notes"),
   DAILY_NOTE_TEMPLATE: z.string().default("internal/templates/Daily Note"),
   JOURNAL_HEADING: z.string().default("Journal"),
@@ -48,10 +43,6 @@ const EnvObject = z.object({
   TASKS_PERSONAL_TAG: z.string().default("#type/todo"),
   TASKS_PERSONAL_INSERT: z.enum(["top", "bottom"]).default("bottom"),
 
-  // Where the app READS the vault. Set SCRIBA_VAULT_HOST_PATH to point at a real
-  // vault dir (local run); unset means /vault, the containerized bind-mount. Empty
-  // disables the link index.
-  SCRIBA_VAULT_HOST_PATH: z.string().default("/vault"),
   DB_PATH: z.string().default("/data/scriba.db"),
   SUMMARY_TIME: hhmm.default("23:30"),
   RATING_TIME: hhmm.default("00:00"), // nightly "how was your day?" 1-10 prompt
@@ -108,9 +99,8 @@ function toConfig(env: z.infer<typeof EnvObject>) {
       parakeetUrl: env.PARAKEET_URL,
     },
     obsidian: {
-      url: env.OBSIDIAN_API_URL,
-      key: env.OBSIDIAN_API_KEY,
-      insecureTls: env.OBSIDIAN_INSECURE_TLS,
+      url: env.OBSIDIAN_MCP_URL,
+      key: env.OBSIDIAN_MCP_KEY,
       dailyDir: env.DAILY_NOTES_DIR,
       dailyTemplate: env.DAILY_NOTE_TEMPLATE,
       journalHeading: env.JOURNAL_HEADING,
@@ -148,7 +138,6 @@ function toConfig(env: z.infer<typeof EnvObject>) {
       model: env.COMMAND_MODEL,
       thinkingTokens: env.COMMAND_THINKING_TOKENS,
     },
-    vaultPath: env.SCRIBA_VAULT_HOST_PATH,
     dbPath: env.DB_PATH,
     summaryTime: env.SUMMARY_TIME,
     ratingTime: env.RATING_TIME,

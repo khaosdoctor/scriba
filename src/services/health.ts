@@ -36,14 +36,12 @@ interface HealthTargets {
   parakeetUrl: string;
 }
 
-export function upstreams(
-  targets: HealthTargets,
-  obsidian: Dispatcher,
-): Upstream[] {
+export function upstreams(targets: HealthTargets): Upstream[] {
   const list: Upstream[] = [
     { name: "anthropic", url: "https://api.anthropic.com" },
     { name: "telegram", url: "https://api.telegram.org" },
-    { name: "obsidian", url: `${targets.obsidianUrl}/`, dispatcher: obsidian },
+    // The gateway's bare host: a GET on the MCP endpoint itself would open a session.
+    { name: "obsidian", url: `${new URL(targets.obsidianUrl).origin}/` },
     { name: "parakeet", url: modelsUrlFor(targets.parakeetUrl) },
   ];
   if (targets.groqApiKey)

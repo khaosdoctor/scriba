@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  aliasEntries,
   candidates,
   cleanNoteTitle,
   distinctSurfaces,
@@ -8,7 +9,6 @@ import {
   isEmbeddableUrl,
   linkDateWords,
   noteSuggestions,
-  parseAliasEntries,
   parseRuleWords,
   tokenize,
   unlinkWikilinks,
@@ -202,34 +202,25 @@ test("cleanNoteTitle strips wikilink brackets, quotes and stray whitespace", () 
   assert.equal(cleanNoteTitle("   "), "");
 });
 
-test("parseAliasEntries always yields the title, then inline or block aliases unquoted", () => {
-  assert.deepEqual(parseAliasEntries("/v/Plain.md", "no frontmatter"), [
+test("aliasEntries always yields the title, then each alias, list or single string", () => {
+  assert.deepEqual(aliasEntries("notes/Plain.md", {}), [
     { note: "Plain", alias: "Plain" },
   ]);
   assert.deepEqual(
-    parseAliasEntries(
-      "/v/Norway.md",
-      "---\naliases: [no, 'Noruega']\n---\nbody",
-    ),
+    aliasEntries("notes/Norway.md", { aliases: ["no", " Noruega ", 1905] }),
     [
       { note: "Norway", alias: "Norway" },
       { note: "Norway", alias: "no" },
       { note: "Norway", alias: "Noruega" },
+      { note: "Norway", alias: "1905" },
     ],
   );
+  assert.deepEqual(aliasEntries("Fume.md", { aliases: "Hood" }), [
+    { note: "Fume", alias: "Fume" },
+    { note: "Fume", alias: "Hood" },
+  ]);
   assert.deepEqual(
-    parseAliasEntries(
-      "/v/Fume.md",
-      '---\naliases:\n  - Extractor\n  - "Hood"\n---\n',
-    ),
-    [
-      { note: "Fume", alias: "Fume" },
-      { note: "Fume", alias: "Extractor" },
-      { note: "Fume", alias: "Hood" },
-    ],
-  );
-  assert.deepEqual(
-    parseAliasEntries("/v/Empty.md", "---\naliases: []\n---\n"),
+    aliasEntries("Empty.md", { aliases: ["", null], tags: ["x"] }),
     [{ note: "Empty", alias: "Empty" }],
   );
 });

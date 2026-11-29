@@ -13,8 +13,6 @@ const INTRO = [
 
 const REFUSALS: Record<Exclude<CommandOpen, "opened" | "already">, string> = {
   busy: "Another mode is open. Send /done to close it first, then /command.",
-  noVault:
-    "⚠️ command mode needs SCRIBA_VAULT_HOST_PATH — the vault isn't mounted.",
 };
 
 export const commandMode: CommandView = {

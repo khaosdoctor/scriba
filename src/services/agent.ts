@@ -123,10 +123,6 @@ export class AgentService {
     private query: QueryFn,
   ) {}
 
-  get enabled(): boolean {
-    return this.vault.enabled;
-  }
-
   async startQuery(opts: {
     prompt: PromptStream;
     resume?: string;

@@ -160,7 +160,8 @@ export async function createScriba(
   });
   const voice = new VoiceService({ media, transcriber });
   const links =
-    externalServices.links ?? new VaultRepository(config.vaultPath, obsidian);
+    externalServices.links ??
+    new VaultRepository(obsidian.connection, obsidian);
   const github = externalServices.github ?? new GithubReleases();
   const scheduler = externalServices.scheduler ?? new Scheduler();
   // Command, task and backfill mode each own the message stream, so none opens over another.
@@ -267,14 +268,11 @@ export async function createScriba(
   const health =
     externalServices.health ??
     new HealthCheck(
-      upstreams(
-        {
-          groqApiKey: config.enrich.groqApiKey,
-          obsidianUrl: config.obsidian.url,
-          parakeetUrl: config.transcription.parakeetUrl,
-        },
-        obsidian.dispatcher,
-      ),
+      upstreams({
+        groqApiKey: config.enrich.groqApiKey,
+        obsidianUrl: config.obsidian.url,
+        parakeetUrl: config.transcription.parakeetUrl,
+      }),
     );
   const admin = new AdminService({
     repo: repo.jots,

@@ -360,7 +360,7 @@ export class ProcessingService {
     if (!index.length)
       log.warn(
         { id },
-        "enricher: link index empty (SCRIBA_VAULT_HOST_PATH unset or unreadable) — no wikilinks suggested",
+        "enricher: link index empty (not built yet, or the obsidian MCP is unreachable) — no wikilinks suggested",
       );
     // Registered (user-forced) pairs win over anything the vault index would also
     // suggest for the same surface+note, so it isn't listed (and judged) twice.
@@ -652,11 +652,7 @@ export class ProcessingService {
     if (jot.kind === "image" || jot.kind === "video") {
       const date = jotDay(jot);
       const name = `${date}_${arrivalTime(jot.time).replaceAll(":", "")}_${jot.id}.${file.ext}`;
-      patch.asset_path = await this.deps.obsidian.saveAsset(
-        name,
-        file.bytes,
-        file.mime,
-      );
+      patch.asset_path = await this.deps.obsidian.saveAsset(name, file.bytes);
       log.info({ id: jot.id, asset: patch.asset_path }, "asset saved to vault");
     }
     if (jot.kind === "audio" && !jot.transcript) {

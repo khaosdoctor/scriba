@@ -22,19 +22,14 @@ export interface ObsidianConfig {
   tilHeading: string;
   habitsHeading: string;
   assetsDir: string;
-  insecureTls: boolean;
 }
 
 export class ObsidianClient {
-  private connection: ObsidianConnection;
-
-  constructor(private cfg: ObsidianConfig) {
-    this.connection = new ObsidianConnection(cfg);
-  }
-
-  get dispatcher() {
-    return this.connection.dispatcher;
-  }
+  constructor(
+    private cfg: ObsidianConfig,
+    /** Public so the vault reads (`VaultRepository`) share the one MCP session. */
+    readonly connection = new ObsidianConnection(cfg),
+  ) {}
 
   /** Pure path for a day's note — no network. Callers persist this before any REST call so
    *  a jot row exists even when Obsidian is unreachable at intake. */
@@ -64,11 +59,7 @@ export class ObsidianClient {
     const template =
       (await this.connection.getFile(`${this.cfg.dailyTemplate}.md`)) ??
       "## Journal\n";
-    await this.connection.putFile(
-      path,
-      template.replaceAll("{{date}}", date),
-      "text/markdown",
-    );
+    await this.connection.putFile(path, template.replaceAll("{{date}}", date));
     return path;
   }
 
@@ -206,19 +197,15 @@ export class ObsidianClient {
     return content;
   }
   async writeNote(vaultPath: string, content: string): Promise<void> {
-    await this.connection.putFile(vaultPath, content, "text/markdown");
+    await this.connection.putFile(vaultPath, content);
   }
   /** Delete a note. Only `/command` uses this, and only after you confirm the tap. */
   async deleteNote(vaultPath: string): Promise<void> {
     await this.connection.deleteFile(vaultPath);
   }
-  async saveAsset(
-    name: string,
-    bytes: Uint8Array,
-    contentType: string,
-  ): Promise<string> {
+  async saveAsset(name: string, bytes: Uint8Array): Promise<string> {
     const vaultPath = `${this.cfg.assetsDir}/${name}`;
-    await this.connection.putFile(vaultPath, bytes, contentType);
+    await this.connection.putFile(vaultPath, bytes);
     return vaultPath;
   }
 }

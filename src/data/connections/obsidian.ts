@@ -1,91 +1,232 @@
-import { Agent, fetch } from "undici";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { logger } from "../../libs/log.ts";
 
 const log = logger("obsidian");
 
-// Obsidian is on the LAN: a request slower than this is a hung plugin, not a slow link.
-const REQUEST_TIMEOUT_MS = 15_000;
+// Bifrost gives up on a tool call after 30s, so waiting longer would only hide a dead call.
+const REQUEST_TIMEOUT_MS = 30_000;
+// read_note_lines clamps both ends to the file, so this reads the whole note, byte for byte
+// (read_note splits the frontmatter off and would lose its formatting on the way back).
+const LAST_LINE = Number.MAX_SAFE_INTEGER;
+// read_multiple_notes refuses more than this many paths in one call.
+const MULTI_READ_MAX = 10;
 
-interface ObsidianConnectionConfig {
+export interface ObsidianConnectionConfig {
   url: string;
   key: string;
-  insecureTls: boolean;
 }
 
+export interface DirListing {
+  dirs: string[];
+  files: string[];
+}
+
+export interface NoteInfo {
+  path: string;
+  modified: number;
+}
+
+export interface SearchHit {
+  /** vault-relative path */
+  p: string;
+  /** excerpt around the first match */
+  ex?: string;
+}
+
+interface ToolResult {
+  text: string;
+  isError: boolean;
+}
+
+interface Session {
+  client: Client;
+  tools: string[];
+}
+
+/** Opens the transport for one MCP session. Tests swap it for an in-memory pair. */
+export type TransportFactory = (cfg: ObsidianConnectionConfig) => Transport;
+
+const httpTransport: TransportFactory = (cfg) =>
+  new StreamableHTTPClientTransport(new URL(cfg.url), {
+    requestInit: { headers: { "x-bf-vk": cfg.key } },
+  });
+
+const isNotFound = (text: string) => /ENOENT|not found/i.test(text);
+
+/**
+ * The vault, through the obsidian MCP behind Bifrost: mcpvault's tools, which read and
+ * write the files Obsidian Sync keeps in step with every other device. Bifrost prefixes
+ * each tool with its client name (`obsidian_default_files-read_note`), so tools are found
+ * by their own name at the end, whatever the prefix.
+ */
 export class ObsidianConnection {
-  // Obsidian's Local REST API serves a self-signed cert, so TLS verification is skipped
-  // for a loopback target (the normal case). A non-loopback URL (e.g. the homelab deploy
-  // reaching Obsidian over the LAN) gets real verification so the bearer token can't be
-  // intercepted on an untrusted segment — unless OBSIDIAN_INSECURE_TLS opts out for a
-  // trusted LAN with its own self-signed cert. Public so the health probe trusts exactly
-  // what the client trusts.
-  readonly dispatcher: Agent;
-  readonly verifyTls: boolean;
+  private session: Promise<Session> | null = null;
 
-  constructor(private cfg: ObsidianConnectionConfig) {
-    const host = new URL(cfg.url).hostname;
-    const loopback =
-      host === "127.0.0.1" ||
-      host === "localhost" ||
-      host === "::1" ||
-      host === "[::1]";
-    this.verifyTls = !loopback && !cfg.insecureTls;
-    if (!this.verifyTls)
-      log.warn({ host }, "TLS verification disabled for Obsidian");
-    this.dispatcher = new Agent({
-      connect: { rejectUnauthorized: this.verifyTls },
+  constructor(
+    private cfg: ObsidianConnectionConfig,
+    private transport: TransportFactory = httpTransport,
+  ) {}
+
+  private open(): Promise<Session> {
+    this.session ??= (async () => {
+      const client = new Client({ name: "scriba", version: "1.0.0" });
+      await client.connect(this.transport(this.cfg));
+      const { tools } = await client.listTools();
+      log.info({ tools: tools.length }, "obsidian mcp connected");
+      return { client, tools: tools.map((tool) => tool.name) };
+    })().catch((err) => {
+      this.session = null;
+      throw err;
     });
+    return this.session;
   }
 
-  private encode(path: string): string {
-    return path.split("/").map(encodeURIComponent).join("/");
-  }
-  private headers(extra: Record<string, string> = {}) {
-    return { Authorization: `Bearer ${this.cfg.key}`, ...extra };
+  private async drop(): Promise<void> {
+    const session = await this.session?.catch(() => null);
+    this.session = null;
+    await session?.client.close().catch(() => {});
   }
 
-  private async request(
-    method: "GET" | "PUT" | "DELETE",
-    vaultPath: string,
-    init: { headers?: Record<string, string>; body?: string | Uint8Array } = {},
-  ) {
-    const res = await fetch(`${this.cfg.url}/vault/${this.encode(vaultPath)}`, {
-      method,
-      headers: this.headers(init.headers),
-      body: init.body as any,
-      dispatcher: this.dispatcher,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    log.debug(
-      { method, path: vaultPath, status: res.status },
-      "obsidian request",
+  private toolName(session: Session, short: string): string {
+    const name = session.tools.find(
+      (tool) =>
+        tool === short ||
+        tool.endsWith(`-${short}`) ||
+        tool.endsWith(`_${short}`),
     );
-    return res;
+    if (!name) throw new Error(`the obsidian MCP has no ${short} tool`);
+    return name;
+  }
+
+  private async callOnce(
+    short: string,
+    args: Record<string, unknown>,
+  ): Promise<ToolResult> {
+    const session = await this.open();
+    const name = this.toolName(session, short);
+    const res = await session.client.callTool(
+      { name, arguments: args },
+      undefined,
+      { timeout: REQUEST_TIMEOUT_MS },
+    );
+    const content = (res.content ?? []) as { type: string; text?: string }[];
+    const text = content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text ?? "")
+      .join("");
+    log.debug(
+      { tool: short, path: args.path, isError: !!res.isError },
+      "obsidian call",
+    );
+    return { text, isError: !!res.isError };
+  }
+
+  /** One call, retried once on a fresh session when the transport throws: Bifrost forgets
+   *  a session it hasn't seen in a while, and the next call is the one that finds out. A
+   *  tool's own error (`isError`) is an answer, not a dead session, so it is not retried. */
+  private async call(
+    short: string,
+    args: Record<string, unknown>,
+  ): Promise<ToolResult> {
+    try {
+      return await this.callOnce(short, args);
+    } catch (err) {
+      if (err instanceof Error && err.message.includes(`no ${short} tool`))
+        throw err;
+      log.warn({ err, tool: short }, "obsidian call failed, reconnecting");
+      await this.drop();
+      return this.callOnce(short, args);
+    }
+  }
+
+  private async json<T>(short: string, args: Record<string, unknown>) {
+    const res = await this.call(short, args);
+    if (res.isError) throw new Error(`obsidian ${short}: ${res.text}`);
+    return JSON.parse(res.text) as T;
   }
 
   async getFile(vaultPath: string): Promise<string | null> {
-    const res = await this.request("GET", vaultPath);
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`obsidian GET ${vaultPath}: ${res.status}`);
-    return res.text();
-  }
-  async putFile(
-    vaultPath: string,
-    body: string | Uint8Array,
-    contentType: string,
-  ): Promise<void> {
-    const res = await this.request("PUT", vaultPath, {
-      headers: { "Content-Type": contentType },
-      body,
+    const res = await this.call("read_note_lines", {
+      path: vaultPath,
+      startLine: 1,
+      endLine: LAST_LINE,
     });
-    if (!res.ok)
-      throw new Error(
-        `obsidian PUT ${vaultPath}: ${res.status} ${await res.text()}`,
-      );
+    if (!res.isError) return res.text;
+    if (isNotFound(res.text)) return null;
+    throw new Error(`obsidian read ${vaultPath}: ${res.text}`);
   }
+
+  /** Writes a note as given. No `frontmatter` argument on purpose: with one, mcpvault
+   *  re-serializes the YAML; without, the text lands byte for byte. Bytes go through
+   *  write_binary, the one tool that takes an attachment. */
+  async putFile(vaultPath: string, body: string | Uint8Array): Promise<void> {
+    const res =
+      typeof body === "string"
+        ? await this.call("write_note", { path: vaultPath, content: body })
+        : await this.call("write_binary", {
+            path: vaultPath,
+            contentBase64: Buffer.from(body).toString("base64"),
+            overwrite: true,
+          });
+    if (res.isError)
+      throw new Error(`obsidian write ${vaultPath}: ${res.text}`);
+  }
+
+  /** Moves the note to the vault's `.trash/`, where Obsidian's own delete puts it. */
   async deleteFile(vaultPath: string): Promise<void> {
-    const res = await this.request("DELETE", vaultPath);
-    if (!res.ok && res.status !== 404)
-      throw new Error(`obsidian DELETE ${vaultPath}: ${res.status}`);
+    const res = await this.call("delete_note", {
+      path: vaultPath,
+      confirmPath: vaultPath,
+      trashMode: "local",
+    });
+    if (res.isError && !isNotFound(res.text))
+      throw new Error(`obsidian delete ${vaultPath}: ${res.text}`);
+  }
+
+  async listDirectory(vaultPath: string): Promise<DirListing | null> {
+    const res = await this.call("list_directory", { path: vaultPath || "/" });
+    if (!res.isError) return JSON.parse(res.text) as DirListing;
+    if (isNotFound(res.text)) return null;
+    throw new Error(`obsidian list ${vaultPath}: ${res.text}`);
+  }
+
+  /** Size and mtime for each path, no content. A path that's gone is left out. */
+  async notesInfo(paths: string[]): Promise<NoteInfo[]> {
+    if (!paths.length) return [];
+    return this.json<NoteInfo[]>("get_notes_info", { paths });
+  }
+
+  /** The parsed frontmatter of each note, ten at a time (the tool's cap). */
+  async frontmatters(
+    paths: string[],
+  ): Promise<{ path: string; frontmatter: Record<string, unknown> }[]> {
+    const out: { path: string; frontmatter: Record<string, unknown> }[] = [];
+    for (let at = 0; at < paths.length; at += MULTI_READ_MAX) {
+      const { ok } = await this.json<{
+        ok: { path: string; frontmatter?: Record<string, unknown> }[];
+      }>("read_multiple_notes", {
+        paths: paths.slice(at, at + MULTI_READ_MAX),
+        includeContent: false,
+        includeFrontmatter: true,
+      });
+      for (const note of ok)
+        out.push({ path: note.path, frontmatter: note.frontmatter ?? {} });
+    }
+    return out;
+  }
+
+  /** mcpvault's BM25 search over note text and names; it caps `limit` at 20. */
+  async search(
+    query: string,
+    pathPrefix: string,
+    limit: number,
+  ): Promise<SearchHit[]> {
+    return this.json<SearchHit[]>("search_notes", {
+      query,
+      limit,
+      ...(pathPrefix ? { pathPrefix } : {}),
+    });
   }
 }

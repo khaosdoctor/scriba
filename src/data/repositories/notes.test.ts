@@ -7,7 +7,7 @@ const counted = (fake: FakeObsidian, method: string, path?: string) =>
     (request) => request.method === method && (!path || request.path === path),
   ).length;
 
-test("paths with spaces survive the round trip, and every call carries the key", async () => {
+test("paths with spaces survive the round trip, and every call carries the virtual key", async () => {
   const { obsidian, fake } = await client();
   assert.equal(
     obsidian.dailyPath("2026-08-16"),
@@ -19,9 +19,9 @@ test("paths with spaces survive the round trip, and every call carries the key",
     await obsidian.readNote("notes/daily notes/2026-08-16.md"),
     "# hi",
   );
-  // A raw space in a URL is not a valid request; each segment is encoded, slashes aren't.
   assert.equal(fake.seen.at(-1)?.path, "notes/daily notes/2026-08-16.md");
-  assert.equal(fake.seen.at(-1)?.auth, "Bearer hunter2");
+  assert.equal(fake.seen.at(-1)?.tool, "read_note_lines");
+  assert.equal(fake.seen.at(-1)?.auth, "hunter2");
 });
 
 test("a missing note is an error to read but not to delete", async () => {
@@ -338,22 +338,23 @@ test("saveAsset writes under the assets dir and answers with the vault path", as
   const { obsidian, fake } = await client();
   const path = await obsidian.saveAsset(
     "2026-08-16 photo.jpg",
-    new Uint8Array([1, 2, 3]),
-    "image/jpeg",
+    new Uint8Array([104, 105]),
   );
   assert.equal(path, "internal/assets/journal/2026-08-16 photo.jpg");
-  assert.ok(fake.vault.has(path));
+  // Bytes travel base64 through write_binary, the one tool that takes an attachment.
+  assert.equal(fake.seen.at(-1)?.tool, "write_binary");
+  assert.equal(fake.vault.get(path), "hi");
 });
 
 test("a server error is raised rather than mistaken for a missing note", async () => {
   const { obsidian, fake } = await client();
   fake.vault.set("notes/a.md", "ok");
-  // 404 means "no such note"; anything else means the API is unwell. Treating a 500 as
-  // an empty note would write over a note the client simply failed to read.
+  // "Not found" means no such note; any other tool error means the vault is unwell.
+  // Treating it as an empty note would write over a note the client failed to read.
   const mend = fake.fail("GET notes/a.md", 500);
   await assert.rejects(
     () => obsidian.readNote("notes/a.md"),
-    /obsidian GET .*500/,
+    /obsidian read notes\/a.md: .*500/,
   );
   mend();
   assert.equal(await obsidian.readNote("notes/a.md"), "ok");
@@ -364,7 +365,7 @@ test("a rejected write is raised, not swallowed", async () => {
   const mend = fake.fail("PUT notes/a.md", 403);
   await assert.rejects(
     () => obsidian.writeNote("notes/a.md", "x"),
-    /obsidian PUT notes\/a.md: 403/,
+    /obsidian write notes\/a.md: .*403/,
   );
   mend();
   await obsidian.writeNote("notes/a.md", "x");

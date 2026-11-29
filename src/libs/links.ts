@@ -6,7 +6,6 @@ import {
   type LinkRule,
   linkRuleKey,
 } from "../domain/link-rule/entity.ts";
-import { frontmatterBlock } from "./note.ts";
 import { collapse } from "./text.ts";
 import { dateFromIso, plainDate } from "./time.ts";
 
@@ -159,19 +158,18 @@ export function cleanNoteTitle(text: string): string {
   );
 }
 
-const unquote = (text: string) => text.trim().replace(/^["']|["']$/g, "");
-
-export function parseAliasEntries(path: string, text: string): AliasEntry[] {
+/** A note's link targets: its title, then each alias in its (already parsed) frontmatter.
+ *  Obsidian takes `aliases` as a list or as one string. */
+export function aliasEntries(
+  path: string,
+  frontmatter: Record<string, unknown>,
+): AliasEntry[] {
   const note = basename(path, ".md");
   const out: AliasEntry[] = [{ note, alias: note }]; // the title is always an alias
-  const front = frontmatterBlock(text) ?? "";
-  const inline = front.match(/^aliases:\s*\[(.*?)\]/m)?.[1];
-  const block = front.match(/^aliases:\s*\n((?:\s*-\s*.+\n?)+)/m)?.[1];
-  const items = inline?.trim()
-    ? inline.split(",")
-    : (block?.split("\n").map((line) => line.replace(/^\s*-\s*/, "")) ?? []);
-  for (const alias of items.map(unquote).filter(Boolean))
-    out.push({ note, alias });
+  const raw = frontmatter.aliases;
+  const items = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+  for (const alias of items.map((item) => String(item ?? "").trim()))
+    if (alias) out.push({ note, alias });
   return out;
 }
 

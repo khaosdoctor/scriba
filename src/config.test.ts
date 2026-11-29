@@ -5,7 +5,7 @@ import { loadConfig } from "./config.ts";
 const BASE: Record<string, string> = {
   TELEGRAM_BOT_TOKEN: "t",
   ALLOWED_TELEGRAM_USER_ID: "1",
-  OBSIDIAN_API_KEY: "o",
+  OBSIDIAN_MCP_KEY: "o",
 };
 
 const load = (env: Record<string, string> = {}) =>
@@ -39,16 +39,23 @@ test("a blank PARAKEET_URL fails at boot", () => {
 
 test("a missing required variable fails at boot and the message names it", () => {
   assert.throws(
-    () => loadConfig({ ALLOWED_TELEGRAM_USER_ID: "1", OBSIDIAN_API_KEY: "o" }),
+    () => loadConfig({ ALLOWED_TELEGRAM_USER_ID: "1", OBSIDIAN_MCP_KEY: "o" }),
     /Invalid configuration[\s\S]*TELEGRAM_BOT_TOKEN/,
   );
 });
 
-test("OBSIDIAN_INSECURE_TLS defaults off and parses to boolean", () => {
-  assert.equal(load().obsidian.insecureTls, false);
+test("the obsidian MCP defaults to Bifrost's full endpoint and needs a real key", () => {
   assert.equal(
-    load({ OBSIDIAN_INSECURE_TLS: "true" }).obsidian.insecureTls,
-    true,
+    load().obsidian.url,
+    "https://bifrost.homelab.lsantos.me/mcp/default-full",
+  );
+  assert.equal(
+    load({ OBSIDIAN_MCP_URL: "http://x/mcp" }).obsidian.url,
+    "http://x/mcp",
+  );
+  assert.throws(
+    () => load({ OBSIDIAN_MCP_KEY: "   " }),
+    /Invalid configuration[\s\S]*OBSIDIAN_MCP_KEY/,
   );
 });
 

@@ -46,7 +46,7 @@ interface StatusView {
   counts: StatusCounts;
   queueDepth: number;
   transcriber: string;
-  links: { enabled: boolean; files: number; aliases: number };
+  links: { files: number; aliases: number };
   version: string;
   sha: string;
   uptimeMs: number;
@@ -54,9 +54,7 @@ interface StatusView {
 
 export function formatStatus(view: StatusView): string {
   const counts = view.counts;
-  const links = view.links.enabled
-    ? `${view.links.files} files / ${view.links.aliases} aliases`
-    : "disabled";
+  const links = `${view.links.files} files / ${view.links.aliases} aliases`;
   return [
     `🩺 scriba ${view.version} (${view.sha.slice(0, 7)})`,
     `Uptime: ${formatDuration(view.uptimeMs)}`,

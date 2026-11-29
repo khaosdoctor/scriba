@@ -46,12 +46,12 @@ const checker = (targets: Upstream[], timeoutMs = 1_000) =>
 
 const all = {
   groqApiKey: "gsk-test",
-  obsidianUrl: "https://127.0.0.1:27124",
+  obsidianUrl: "https://bifrost.example/mcp/default-full",
   parakeetUrl: "http://parakeet:5092/v1/audio/transcriptions",
 };
 
 test("upstreams skips Groq without a key", () => {
-  const list = upstreams({ ...all, groqApiKey: "" }, new Agent());
+  const list = upstreams({ ...all, groqApiKey: "" });
   assert.deepEqual(
     list.map((upstream) => upstream.name),
     ["anthropic", "telegram", "obsidian", "parakeet"],
@@ -59,8 +59,7 @@ test("upstreams skips Groq without a key", () => {
 });
 
 test("upstreams sends each key only to its own host", () => {
-  const agent = new Agent();
-  const list = upstreams(all, agent);
+  const list = upstreams(all);
   const byName = new Map(list.map((upstream) => [upstream.name, upstream]));
   // the whole entry: the key's host, the key, and the 2xx a rejected key fails on
   assert.deepEqual(byName.get("groq"), {
@@ -72,15 +71,18 @@ test("upstreams sends each key only to its own host", () => {
   assert.equal(byName.get("anthropic")?.headers, undefined);
   assert.equal(byName.get("telegram")?.headers, undefined);
   assert.equal(byName.get("parakeet")?.url, "http://parakeet:5092/v1/models");
-  // Obsidian goes through the client's own dispatcher (its TLS decision), nobody else does
-  assert.equal(byName.get("obsidian")?.dispatcher, agent);
-  assert.equal(byName.get("groq")?.dispatcher, undefined);
+  // Obsidian is probed at the gateway's bare host, with no key: a GET on the MCP
+  // endpoint would open a session.
+  assert.deepEqual(byName.get("obsidian"), {
+    name: "obsidian",
+    url: "https://bifrost.example/",
+  });
 });
 
 // The owner's hard rule: a health check never spends a token. Every probe URL has to be
 // a bare host or a model listing; anything that looks like a generating endpoint fails.
 test("no probe targets an endpoint that generates anything", () => {
-  for (const upstream of upstreams(all, new Agent())) {
+  for (const upstream of upstreams(all)) {
     const path = new URL(upstream.url).pathname;
     assert.doesNotMatch(
       path,
