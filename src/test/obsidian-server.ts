@@ -41,6 +41,7 @@ const PREFIX = "obsidian_default_files-";
 const VERBS: Record<string, string> = {
   read_note_lines: "GET",
   write_note: "PUT",
+  patch_note: "PUT",
   write_binary: "PUT",
   delete_note: "DELETE",
 };
@@ -102,6 +103,25 @@ function run(vault: Map<string, string>, tool: string, args: Args): Reply {
     case "write_note":
       vault.set(path, String(args.content));
       return ok(`Successfully wrote note: ${path} (mode: overwrite)`);
+    case "patch_note": {
+      // mcpvault's: an exact find-and-replace that refuses no match or several.
+      const text = vault.get(path);
+      if (text === undefined) return err(`File not found: ${path}`);
+      const old = String(args.oldString);
+      const count = text.split(old).length - 1;
+      const answer = (success: boolean, message: string) => ({
+        ...ok(JSON.stringify({ success, path, message })),
+        ...(success ? {} : { isError: true }),
+      });
+      if (count === 0)
+        return answer(false, `String not found in note: "${old.slice(0, 50)}"`);
+      if (count > 1) return answer(false, `Found ${count} occurrences`);
+      vault.set(
+        path,
+        text.replace(old, () => String(args.newString)),
+      );
+      return answer(true, "Successfully replaced 1 occurrence");
+    }
     case "write_binary": {
       const bytes = Buffer.from(String(args.contentBase64), "base64");
       vault.set(path, bytes.toString("utf8"));
@@ -180,6 +200,7 @@ function run(vault: Map<string, string>, tool: string, args: Args): Reply {
 const TOOLS = [
   "read_note_lines",
   "write_note",
+  "patch_note",
   "write_binary",
   "delete_note",
   "list_directory",

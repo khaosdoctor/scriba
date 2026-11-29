@@ -66,8 +66,8 @@ test("a tool the gateway doesn't expose is named in the error", async () => {
         vault as unknown as {
           call: (tool: string, args: object) => Promise<unknown>;
         }
-      ).call("patch_note", {}),
-    /no patch_note tool/,
+      ).call("move_note", {}),
+    /no move_note tool/,
   );
 });
 

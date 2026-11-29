@@ -13,6 +13,10 @@ import { ObsidianConnection } from "../connections/obsidian.ts";
 
 const log = logger("obsidian");
 
+// A sync landing mid-write is a race of seconds; three in a row means something keeps
+// rewriting the note, and the caller's own retry is the better place to wait it out.
+const MAX_SWAPS = 3;
+
 export interface ObsidianConfig {
   url: string;
   key: string;
@@ -83,21 +87,36 @@ export class ObsidianClient {
   }
 
   /** Read, change and write a note under its lock, so two concurrent stacks (intake,
-   *  flush, retry pass) can't both read v1 and have the later PUT drop the earlier's
+   *  flush, retry pass) can't both read v1 and have the later write drop the earlier's
    *  change. `fn` gets the note as it is now and calls `write` with the new text; nothing
-   *  goes out when it doesn't, or when the text is unchanged. Answers what `fn` returned. */
+   *  goes out when it doesn't, or when the text is unchanged. Answers what `fn` returned.
+   *  The lock only covers scriba: Obsidian Sync and the vault's git loop write the same
+   *  files, so the write only lands if the note is still what was read (`swapFile`), and
+   *  a note that changed underneath is read again and `fn` runs on the new text. So `fn`
+   *  may run more than once, and anything it does besides `write` must be safe to repeat. */
   async updateNote<T>(
     vaultPath: string,
     fn: (note: string, write: (next: string) => void) => T | Promise<T>,
   ): Promise<T> {
     return this.withNoteLock(vaultPath, async () => {
-      const note = await this.readNote(vaultPath);
-      let next = note;
-      const result = await fn(note, (text) => {
-        next = text;
-      });
-      if (next !== note) await this.writeNote(vaultPath, next);
-      return result;
+      for (let attempt = 1; ; attempt++) {
+        const note = await this.readNote(vaultPath);
+        let next = note;
+        const result = await fn(note, (text) => {
+          next = text;
+        });
+        if (next === note) return result;
+        if (await this.connection.swapFile(vaultPath, note, next))
+          return result;
+        if (attempt >= MAX_SWAPS)
+          throw new Error(
+            `${vaultPath} kept changing while it was being written`,
+          );
+        log.warn(
+          { vaultPath, attempt },
+          "note changed underneath, reading again",
+        );
+      }
     });
   }
 
@@ -169,8 +188,13 @@ export class ObsidianClient {
     return this.updateNote(fromPath, async (note, write) => {
       const line = anchorLine(note, anchor);
       if (line === null) return "no-line";
-      await this.ensureDailyNote(toDate);
-      await this.appendJournalLine(toDate, rewrite(line), section);
+      // updateNote may run this again when the source changed underneath: the line is
+      // only appended to the target once.
+      const target = await this.readDailyNote(toDate);
+      if (target === null || anchorLine(target.content, anchor) === null) {
+        await this.ensureDailyNote(toDate);
+        await this.appendJournalLine(toDate, rewrite(line), section);
+      }
       write(cutAnchorLine(note, anchor));
       log.info({ fromPath, anchor, toDate }, "line moved to another day");
       return "moved";

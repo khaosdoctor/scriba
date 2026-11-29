@@ -174,6 +174,29 @@ export class ObsidianConnection {
       throw new Error(`obsidian write ${vaultPath}: ${res.text}`);
   }
 
+  /** Replaces a note only if it still reads `before`: patch_note with the whole note as
+   *  the string to find, so an edit Obsidian Sync or the git loop brought in since the
+   *  read makes the call fail (answered `false`) instead of being written over. An empty
+   *  note has nothing to match (patch_note refuses an empty string), so it's written. */
+  async swapFile(
+    vaultPath: string,
+    before: string,
+    after: string,
+  ): Promise<boolean> {
+    if (!before.trim()) {
+      await this.putFile(vaultPath, after);
+      return true;
+    }
+    const res = await this.call("patch_note", {
+      path: vaultPath,
+      oldString: before,
+      newString: after,
+    });
+    if (!res.isError) return true;
+    if (/String not found|occurrences/.test(res.text)) return false;
+    throw new Error(`obsidian write ${vaultPath}: ${res.text}`);
+  }
+
   /** Moves the note to the vault's `.trash/`, where Obsidian's own delete puts it. */
   async deleteFile(vaultPath: string): Promise<void> {
     const res = await this.call("delete_note", {

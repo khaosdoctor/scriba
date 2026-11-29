@@ -113,7 +113,13 @@ Layers call downward only: presentation calls services, services call data. `dom
   each tool (`obsidian_default_files-read_note`), so tools are found by the name at the
   end. Notes are read with `read_note_lines` (byte for byte; `read_note` splits the
   frontmatter off) and written with `write_note` without its `frontmatter` argument
-  (which would re-serialize the YAML). Attachments go through `write_binary` (base64),
+  (which would re-serialize the YAML). A change to an existing note (`updateNote`) is
+  written as a `patch_note` whose search string is the whole note as read
+  (`swapFile`): an edit Obsidian Sync or the git loop brought in around it survives, one
+  inside it fails the swap, and the note is read again and the change made on top, up to
+  three times. So an `updateNote` callback may run more than once, and anything it does
+  besides `write` must be safe to repeat (`moveToDay` checks the target before
+  appending). Attachments go through `write_binary` (base64),
   deletes through `delete_note` into the vault's `.trash/`. A call that throws is retried
   once on a fresh session; a tool's own `isError` answer is not. The link index has no
   watcher over MCP: it rebuilds every 10 minutes, reading only the frontmatter of notes

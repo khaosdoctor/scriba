@@ -540,3 +540,89 @@ test("moveToDay leaves both notes alone when the line is gone, and keeps the lin
   );
   assert.equal(fake.vault.get(FROM), "## Journal\n- x ^aaaaaaaa\n");
 });
+
+test("an edit synced in between the read and the write is never written over", async () => {
+  const { obsidian, fake } = await client();
+  const path = "notes/a.md";
+  // Added around what scriba read: the old text is still there whole, so the swap lands
+  // in place and the phone's line stays, in one pass.
+  fake.vault.set(path, "## Journal\n- one ^aaaaaaaa\n");
+  let runs = 0;
+  await obsidian.updateNote(path, (note, write) => {
+    runs++;
+    fake.vault.set(path, `${note}- from the phone\n`);
+    write(note.replace("one", "one, enriched"));
+  });
+  assert.equal(
+    fake.vault.get(path),
+    "## Journal\n- one, enriched ^aaaaaaaa\n- from the phone\n",
+  );
+  assert.equal(runs, 1);
+
+  // Changed inside what scriba read: the swap finds nothing, so the note is read again
+  // and the change is made on top of the phone's.
+  fake.vault.set(path, "start");
+  runs = 0;
+  await obsidian.updateNote(path, (note, write) => {
+    runs++;
+    if (runs === 1) fake.vault.set(path, "begin");
+    write(`${note}+scriba`);
+  });
+  assert.equal(fake.vault.get(path), "begin+scriba");
+  assert.equal(runs, 2);
+});
+
+test("a note that keeps changing underneath gives up after three tries, untouched", async () => {
+  const { obsidian, fake } = await client();
+  const path = "notes/a.md";
+  fake.vault.set(path, "v0");
+  let runs = 0;
+  await assert.rejects(
+    () =>
+      obsidian.updateNote(path, (note, write) => {
+        runs++;
+        fake.vault.set(path, `v${runs}`);
+        write(`${note}+scriba`);
+      }),
+    /kept changing/,
+  );
+  assert.equal(runs, 3);
+  assert.equal(fake.vault.get(path), "v3");
+});
+
+test("an empty note is written outright, and a refused patch is raised", async () => {
+  const { obsidian, fake } = await client();
+  const path = "notes/a.md";
+  fake.vault.set(path, "");
+  await obsidian.updateNote(path, (_note, write) => write("first"));
+  assert.equal(fake.vault.get(path), "first");
+  fake.fail(`PUT ${path}`, 500);
+  await assert.rejects(
+    () => obsidian.updateNote(path, (note, write) => write(`${note}!`)),
+    /obsidian write notes\/a\.md/,
+  );
+  assert.equal(fake.vault.get(path), "first");
+});
+
+test("a move that runs again after a sync appends the line to the other day only once", async () => {
+  const { obsidian, fake } = await client();
+  fake.vault.set(FROM, "## Journal\n- _22:45:13 ::_ moved ^bbbbbbbb\n");
+  fake.vault.set(TO, "## Journal\n");
+  const release = fake.stall(`GET ${FROM}`);
+  const moving = obsidian.moveToDay(
+    FROM,
+    "bbbbbbbb",
+    "2026-10-27",
+    "journal",
+    (line) => line,
+  );
+  // The source changes after its first read, so the cut has to run twice.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  fake.vault.set(FROM, `${fake.vault.get(FROM)}- synced ^cccccccc\n`);
+  assert.equal(await moving, "moved");
+  const target = fake.vault.get(TO) ?? "";
+  assert.equal(target.split("^bbbbbbbb").length - 1, 1);
+  assert.doesNotMatch(fake.vault.get(FROM) ?? "", /bbbbbbbb/);
+});
