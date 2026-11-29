@@ -1,3 +1,10 @@
+## [1.68.0](https://github.com/khaosdoctor/scriba/compare/v1.67.0...v1.68.0) (2026-11-29)
+
+
+### Features
+
+* **models:** reach Groq through Bifrost with scriba's one gateway key ([c15ad03](https://github.com/khaosdoctor/scriba/commit/c15ad03d28ca0ea92071a957c3b53d74b92b0e16))
+
 ## [1.67.0](https://github.com/khaosdoctor/scriba/compare/v1.66.0...v1.67.0) (2026-11-29)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **deps:** move to Node 24.22.3 and patch the image and npm vulnerabilities ([d35cdd4](https://github.com/khaosdoctor/scriba/commit/d35cdd484ba130ed2e0c65ca9d28f262ef80f256))
-
-## [1.65.0](https://github.com/khaosdoctor/scriba/compare/v1.64.1...v1.65.0) (2026-11-28)
-
-
-### Features
-
-* **backfill:** hold a batch of jots in /backfill mode and file them under a picked day ([ac8f039](https://github.com/khaosdoctor/scriba/commit/ac8f039057ea64198904e766ce17f6e3d28c1b8e))
 
