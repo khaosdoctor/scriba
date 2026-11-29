@@ -1,3 +1,10 @@
+## [1.66.0](https://github.com/khaosdoctor/scriba/compare/v1.65.2...v1.66.0) (2026-11-29)
+
+
+### Features
+
+* **obsidian:** read and write the vault only through the obsidian MCP behind Bifrost ([9f6ab71](https://github.com/khaosdoctor/scriba/commit/9f6ab714fd1c3a9c3d73e1c97d0a912acf0cd494))
+
 ## [1.65.2](https://github.com/khaosdoctor/scriba/compare/v1.65.1...v1.65.2) (2026-11-28)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **backfill:** undo a move with the words the rewrite replaced ([ce368b0](https://github.com/khaosdoctor/scriba/commit/ce368b0c91a0f51a1465116eab41c1c74c997b47))
-
-## [1.64.0](https://github.com/khaosdoctor/scriba/compare/v1.63.1...v1.64.0) (2026-11-01)
-
-
-### Features
-
-* **til,backfill:** file the enricher's rewrite on a move, with an Edit button ([37ff97b](https://github.com/khaosdoctor/scriba/commit/37ff97bf5720631726e5239f922c2e94a7d74910))
 
