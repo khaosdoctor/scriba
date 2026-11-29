@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QueryFn } from "../data/connections/anthropic.ts";
-import type { GroqChatFn } from "../data/connections/groq.ts";
+import type { Gateway, GroqChatFn } from "../data/connections/groq.ts";
 import { Enricher, ModelsDownError, MS_PER_CHAR } from "./enrich.ts";
 
 type Msg =
@@ -341,9 +341,9 @@ function failQuery(message = "usage limit reached"): QueryFn {
 }
 
 function fakeGroq(text: string) {
-  const calls: { apiKey: string; model: string; messages: unknown[] }[] = [];
-  const fn: GroqChatFn = async (apiKey, model, messages) => {
-    calls.push({ apiKey, model, messages });
+  const calls: { gateway: Gateway; model: string; messages: unknown[] }[] = [];
+  const fn: GroqChatFn = async (gateway, model, messages) => {
+    calls.push({ gateway, model, messages });
     return { text, usage: { input: 1, output: 2 } };
   };
   return { fn, calls };
@@ -354,7 +354,12 @@ test("enrich falls back to Groq when the subscription SDK is out of usage", asyn
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "gsk_test", model: "llama-3.3-70b-versatile" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "gsk_test" },
+        model: "llama-3.3-70b-versatile",
+      },
+    ],
     groqChat: groq.fn,
   });
   const res = await enricher.enrich({ text: "hi Foo", candidates: [] });
@@ -362,7 +367,7 @@ test("enrich falls back to Groq when the subscription SDK is out of usage", asyn
   assert.equal(res.usage.output, 2);
   assert.equal(groq.calls.length, 1);
   assert.equal(groq.calls[0]!.model, "llama-3.3-70b-versatile");
-  assert.equal(groq.calls[0]!.apiKey, "gsk_test");
+  assert.equal(groq.calls[0]!.gateway.key, "gsk_test");
 });
 
 test("enrich rethrows when the SDK fails and no Groq fallback is configured", async () => {
@@ -381,7 +386,12 @@ test("editText falls back to Groq when the SDK is out of usage", async () => {
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "gsk_test", model: "openai/gpt-oss-120b" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "gsk_test" },
+        model: "openai/gpt-oss-120b",
+      },
+    ],
     groqChat: groq.fn,
   });
   const out = await enricher.editText("original", "make it better");
@@ -412,7 +422,12 @@ test("warns once when switching to the fallback and once when usage recovers", a
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query: flakyQuery(2, '{"text":"ok","ambiguous":[]}'),
-    fallbacks: [{ apiKey: "k", model: "openai/gpt-oss-120b" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "k" },
+        model: "openai/gpt-oss-120b",
+      },
+    ],
     groqChat: groq.fn,
     notifySwitch: (to, model, err) => {
       switches.push({ to, model, err });
@@ -459,7 +474,12 @@ test("chain runs haiku → sonnet → groq, each only when the one before fails"
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query: fake.fn,
-    fallbacks: [{ apiKey: "k", model: "openai/gpt-oss-120b" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "k" },
+        model: "openai/gpt-oss-120b",
+      },
+    ],
     groqChat: groq.fn,
     backupModel: "claude-sonnet-5",
     notifySwitch: (to, model) => {
@@ -678,7 +698,12 @@ test("enrich falls back to Groq text-parsing when structured output is exhausted
     query: fakeQuery([
       { type: "result", subtype: "error_max_structured_output_retries" },
     ]).fn,
-    fallbacks: [{ apiKey: "gsk_test", model: "llama-3.3-70b-versatile" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "gsk_test" },
+        model: "llama-3.3-70b-versatile",
+      },
+    ],
     groqChat: groq.fn,
   });
   const out = await enricher.enrich({ text: "x", candidates: [] });
@@ -698,7 +723,7 @@ test("a fallback answer nested inside its own text field is unwrapped, not journ
   const res = await new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
   }).enrich({ text: "x", candidates: [] });
   assert.equal(res.text, "I enrolled in an electronics course in Portuguese");
@@ -750,7 +775,7 @@ test("a fenced fallback answer still yields til", async () => {
   const res = await new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: fakeGroq(
       '```json\n{"text":"a","ambiguous":[],"tasks":[],"til":true}\n```',
     ).fn,
@@ -763,7 +788,7 @@ test("only a literal true counts as til on the fallback path", async () => {
     const res = await new Enricher({
       model: "claude-haiku-4-5",
       query: failQuery(),
-      fallbacks: [{ apiKey: "k", model: "m" }],
+      fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
       groqChat: fakeGroq(JSON.stringify({ text: "a", ambiguous: [], til })).fn,
     }).enrich({ text: "x", candidates: [] });
     assert.equal(res.til, false, JSON.stringify(til));
@@ -776,7 +801,9 @@ test("the til field is read when it is true and defaults to false when absent or
       await new Enricher({
         model: "claude-haiku-4-5",
         query: failQuery(),
-        fallbacks: [{ apiKey: "k", model: "m" }],
+        fallbacks: [
+          { gateway: { url: "http://bifrost", key: "k" }, model: "m" },
+        ],
         groqChat: fakeGroq(JSON.stringify(answer)).fn,
       }).enrich({ text: "x", candidates: [] })
     ).til;
@@ -792,7 +819,7 @@ test("a fallback answer with raw line breaks inside the text still parses", asyn
   const res = await new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
   }).enrich({ text: "x", candidates: [] });
   assert.equal(res.text, "I made a list.\n\nI still want to write again.");
@@ -805,7 +832,7 @@ test("the prompt's triple-quote fence echoed around the text is stripped", async
   const res = await new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
   }).enrich({ text: "x", candidates: [] });
   assert.equal(res.text, "Like I have to go out,");
@@ -841,7 +868,7 @@ test("a Claude call that hangs times out and the chain moves on", async () => {
   const out = await new Enricher({
     model: "claude-haiku-4-5",
     query: hangingQuery,
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
     timeoutMs: 20,
   }).enrich({ text: "x", candidates: [] });
@@ -868,7 +895,7 @@ test("the SDK gets an abort controller and the chat fallbacks get the timeout", 
   await new Enricher({
     model: "m",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "g" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "g" }],
     groqChat: groqFn,
     timeoutMs: 1234,
   }).enrich({ text: "x", candidates: [] });
@@ -884,7 +911,7 @@ test("the cap grows with the text the answer writes back", async () => {
   const enricher = new Enricher({
     model: "m",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "g" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "g" }],
     groqChat: groqFn,
     timeoutMs: 35_000,
   });
@@ -914,7 +941,13 @@ test("the voice fix's own chain never sends an enrichment switch notice", async 
     model: "claude-haiku-4-5",
     query: fake.fn,
     backupModel: "claude-sonnet-5",
-    fallbacks: [{ apiKey: "k", model: "g", name: "Groq" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "k" },
+        model: "g",
+        name: "Groq",
+      },
+    ],
     groqChat: fakeGroq("cleaned by groq").fn,
     notifySwitch: (to, model) => {
       switches.push(`${to}:${model}`);
@@ -940,7 +973,13 @@ test("a step that keeps failing is skipped once its circuit opens", async () => 
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query,
-    fallbacks: [{ apiKey: "k", model: "g", name: "Groq" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "k" },
+        model: "g",
+        name: "Groq",
+      },
+    ],
     groqChat: groq.fn,
   });
   for (let attempt = 0; attempt < 5; attempt++)
@@ -959,7 +998,13 @@ test("every step down: the chain throws ModelsDownError once and says so once", 
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery("overloaded 529"),
-    fallbacks: [{ apiKey: "k", model: "g", name: "Groq" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "k" },
+        model: "g",
+        name: "Groq",
+      },
+    ],
     groqChat: failGroq,
     timeoutMs: 35_000,
     now: () => clock.now,
@@ -1024,7 +1069,13 @@ test("an unusable answer never trips the breaker, even when it reads like an out
   const enricher = new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery("invalid x-api-key (401)"),
-    fallbacks: [{ apiKey: "k", model: "g", name: "Groq" }],
+    fallbacks: [
+      {
+        gateway: { url: "http://bifrost", key: "k" },
+        model: "g",
+        name: "Groq",
+      },
+    ],
     groqChat: groq.fn,
   });
   for (let attempt = 0; attempt < 4; attempt++)
@@ -1038,7 +1089,7 @@ test("a fallback's malformed lists are dropped instead of trusted", async () => 
   const out = await new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
   }).enrich({ text: "x", candidates: [] });
   assert.equal(out.text, "x");
@@ -1059,7 +1110,7 @@ test("an API error reported as a success result moves down the chain", async () 
   const out = await new Enricher({
     model: "claude-haiku-4-5",
     query: fn,
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
   }).enrich({ text: "x", candidates: [] });
   assert.equal(out.text, "rescued");
@@ -1208,7 +1259,7 @@ test("past nested inside a wrapped answer is still read on the fallback path", a
   const res = await new Enricher({
     model: "claude-haiku-4-5",
     query: failQuery(),
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: fakeGroq(
       JSON.stringify({
         text: JSON.stringify({ text: "a", ambiguous: [], past: "yesterday" }),
@@ -1255,7 +1306,7 @@ test("confirmPastDay asks only the judge model: when it fails, no backup or Groq
     backupModel: "claude-haiku-5-5",
     judgeModel: "claude-sonnet-5-5",
     query: failing,
-    fallbacks: [{ apiKey: "k", model: "m" }],
+    fallbacks: [{ gateway: { url: "http://bifrost", key: "k" }, model: "m" }],
     groqChat: groq.fn,
   }).confirmPastDay("x", "yesterday");
   assert.equal(sameDay, false);

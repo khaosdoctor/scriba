@@ -45,38 +45,29 @@ const checker = (targets: Upstream[], timeoutMs = 1_000) =>
   new HealthCheck(targets, timeoutMs);
 
 const all = {
-  groqApiKey: "gsk-test",
-  obsidianUrl: "https://bifrost.example/mcp/default-full",
+  bifrostUrl: "https://bifrost.example",
+  bifrostKey: "vk-test",
   parakeetUrl: "http://parakeet:5092/v1/audio/transcriptions",
 };
 
-test("upstreams skips Groq without a key", () => {
-  const list = upstreams({ ...all, groqApiKey: "" });
+test("upstreams sends the key only to Bifrost", () => {
+  const list = upstreams(all);
   assert.deepEqual(
     list.map((upstream) => upstream.name),
-    ["anthropic", "telegram", "obsidian", "parakeet"],
+    ["anthropic", "telegram", "bifrost", "parakeet"],
   );
-});
-
-test("upstreams sends each key only to its own host", () => {
-  const list = upstreams(all);
   const byName = new Map(list.map((upstream) => [upstream.name, upstream]));
-  // the whole entry: the key's host, the key, and the 2xx a rejected key fails on
-  assert.deepEqual(byName.get("groq"), {
-    name: "groq",
-    url: "https://api.groq.com/openai/v1/models",
-    headers: { Authorization: "Bearer gsk-test" },
+  // the whole entry: the gateway's model listing, the key, and the 2xx a rejected key
+  // fails on
+  assert.deepEqual(byName.get("bifrost"), {
+    name: "bifrost",
+    url: "https://bifrost.example/v1/models",
+    headers: { Authorization: "Bearer vk-test" },
     requireOk: true,
   });
   assert.equal(byName.get("anthropic")?.headers, undefined);
   assert.equal(byName.get("telegram")?.headers, undefined);
   assert.equal(byName.get("parakeet")?.url, "http://parakeet:5092/v1/models");
-  // Obsidian is probed at the gateway's bare host, with no key: a GET on the MCP
-  // endpoint would open a session.
-  assert.deepEqual(byName.get("obsidian"), {
-    name: "obsidian",
-    url: "https://bifrost.example/",
-  });
 });
 
 // The owner's hard rule: a health check never spends a token. Every probe URL has to be

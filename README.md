@@ -12,7 +12,7 @@ today's daily note, just because I am too lazy
 - **Your vault looks like mine.** Daily notes under `notes/daily notes`, a `## Journal` heading to write under, a `## Habits` checklist, a daily-note template and an assets folder. You can change all of it (check [Environment](#environment)), but the defaults match my vault.
 - **Tasks live in two notes.** One for work and one for personal, each with its tasks as a checklist under a single heading, tagged, with `[start:: yyyy-mm-dd]` (optional) and `[due:: yyyy-mm-dd]` (the deadline). That's the shape the Obsidian Tasks plugin queries, and you can configure the paths, headings and tags.
 - **The vault is in English.** If you send something in another language, it gets translated on the way in.
-- **You have a Claude subscription** (an OAuth token, not an API key). Enrichment runs on sonnet and falls back to haiku, then to a free Groq model if you set `GROQ_API_KEY`.
+- **You have a Claude subscription** (an OAuth token, not an API key). Enrichment runs on sonnet and falls back to haiku, then to a free Groq model through the gateway.
 - **It runs as one always-on process.** Long polling, because it's simpler
 - **It's deployed on Coolify.** The GH Actions here trigger the deploy because Coolify caches Docker image tags in a weird way. If you don't want that, just disable the actions
 
@@ -43,12 +43,12 @@ a Telegram bot, and a Claude subscription.
 1. **Make a Telegram bot.** Talk to [@BotFather](https://t.me/BotFather), create one and copy the token.
 2. **Find your Telegram user id.** Message [@userinfobot](https://t.me/userinfobot) or another raw message bot to get the id you want to allow.
 3. **Get a Claude token.** Run `claude setup-token` and copy the result.
-4. **Get a key for the vault's MCP.** Create a virtual key for scriba on the gateway and note the endpoint URL (`OBSIDIAN_MCP_URL`, by default `https://bifrost.homelab.lsantos.me/mcp/default-full`).
+4. **Get a gateway key.** Create a virtual key for scriba on Bifrost with the vault's MCP and the Groq provider (`BIFROST_KEY`), and note the gateway's URL (`BIFROST_URL`, by default `https://bifrost.homelab.lsantos.me`).
 5. **Configure.** Run `cp .env.example .env` and fill it in. You need at least the four required variables, check [Environment](#environment) for the rest.
 6. **Run it.** `docker compose up -d` starts scriba and the transcription sidecar.
 7. **Say hi.** Message your bot and it should write to today's note. If nothing shows up, check `docker compose logs -f scriba`.
 
-If you set `GROQ_API_KEY`, your voice notes are transcribed with Groq first. Without it, every voice note goes to the sidecar.
+Voice notes are transcribed with Groq through the gateway first, and by the sidecar when that fails.
 
 ## Commands
 
@@ -112,7 +112,7 @@ flowchart LR
 
 ## Environment
 
-Most variables are in [`.env.example`](./.env.example), with a comment explaining each. [`src/config.ts`](./src/config.ts) validates the app's own settings and holds their defaults, and a few are read elsewhere: `CLAUDE_CODE_OAUTH_TOKEN` by the Claude Agent SDK, `LOG_LEVEL` and `LOG_JSON` by the logger, and `GIT_SHA` at boot. Four are required (`TELEGRAM_BOT_TOKEN`, `ALLOWED_TELEGRAM_USER_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `OBSIDIAN_MCP_KEY`), and the rest have working defaults.
+Most variables are in [`.env.example`](./.env.example), with a comment explaining each. [`src/config.ts`](./src/config.ts) validates the app's own settings and holds their defaults, and a few are read elsewhere: `CLAUDE_CODE_OAUTH_TOKEN` by the Claude Agent SDK, `LOG_LEVEL` and `LOG_JSON` by the logger, and `GIT_SHA` at boot. Four are required (`TELEGRAM_BOT_TOKEN`, `ALLOWED_TELEGRAM_USER_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `BIFROST_KEY`), and the rest have working defaults.
 
 ## Develop
 

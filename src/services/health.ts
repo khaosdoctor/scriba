@@ -24,34 +24,32 @@ export interface Upstream {
   name: string;
   url: string;
   headers?: Record<string, string>;
-  /** Only a 2xx counts as up. Set where a key is sent: Groq answers a bad key with 401,
-   *  so its probe also catches a revoked key. Otherwise any HTTP answer counts. */
+  /** Only a 2xx counts as up. Set where a key is sent: Bifrost answers a bad key with
+   *  401, so its probe also catches a revoked key. Otherwise any HTTP answer counts. */
   requireOk?: boolean;
   dispatcher?: Dispatcher;
 }
 
 interface HealthTargets {
-  groqApiKey: string;
-  obsidianUrl: string;
+  bifrostUrl: string;
+  bifrostKey: string;
   parakeetUrl: string;
 }
 
 export function upstreams(targets: HealthTargets): Upstream[] {
-  const list: Upstream[] = [
+  return [
     { name: "anthropic", url: "https://api.anthropic.com" },
     { name: "telegram", url: "https://api.telegram.org" },
-    // The gateway's bare host: a GET on the MCP endpoint itself would open a session.
-    { name: "obsidian", url: `${new URL(targets.obsidianUrl).origin}/` },
+    // Bifrost carries the vault and the Groq models; its model listing, with scriba's
+    // key, proves the gateway is up and the key still works.
+    {
+      name: "bifrost",
+      url: `${targets.bifrostUrl}/v1/models`,
+      headers: { Authorization: `Bearer ${targets.bifrostKey}` },
+      requireOk: true,
+    },
     { name: "parakeet", url: modelsUrlFor(targets.parakeetUrl) },
   ];
-  if (targets.groqApiKey)
-    list.push({
-      name: "groq",
-      url: "https://api.groq.com/openai/v1/models",
-      headers: { Authorization: `Bearer ${targets.groqApiKey}` },
-      requireOk: true,
-    });
-  return list;
 }
 
 /** A fetch error's own message says only "fetch failed"; the cause says why. */

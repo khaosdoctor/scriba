@@ -18,7 +18,7 @@ import type { SwitchNotifier } from "./services/enrich.ts";
 const env = {
   TELEGRAM_BOT_TOKEN: "t",
   ALLOWED_TELEGRAM_USER_ID: "1",
-  OBSIDIAN_MCP_KEY: "o",
+  BIFROST_KEY: "o",
 };
 
 type Scriba = Awaited<ReturnType<typeof createScriba>>;
@@ -328,7 +328,7 @@ dbTest(
   async (context) => {
     const dir = await mkdtemp(join(tmpdir(), "scriba-index-"));
     context.after(() => rm(dir, { recursive: true, force: true }));
-    const config = configFor(join(dir, "scriba.db"), { GROQ_API_KEY: "g" });
+    const config = configFor(join(dir, "scriba.db"));
     const build = { version: "9.9.9", sha: "abc" };
     const modelOf = (app: Scriba) =>
       (app.enricher as unknown as { model: string }).model;
@@ -370,13 +370,9 @@ dbTest("a model switch is told to the owner with its reason", async () => {
   assert.match(texts[2]!, /Every enrichment model is down[\s\S]*overloaded/);
 });
 
-test("groq goes first when a key is set; parakeet is always last", () => {
+test("voice goes to Groq through Bifrost first, then to parakeet", () => {
   assert.equal(
-    buildTranscriber({ groqApiKey: "k", parakeetUrl: "http://p" }).chain,
+    buildTranscriber({ url: "http://bifrost", key: "k" }, "http://p").chain,
     "groq → parakeet",
-  );
-  assert.equal(
-    buildTranscriber({ groqApiKey: "", parakeetUrl: "http://p" }).chain,
-    "parakeet",
   );
 });

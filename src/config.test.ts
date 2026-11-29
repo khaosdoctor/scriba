@@ -5,15 +5,14 @@ import { loadConfig } from "./config.ts";
 const BASE: Record<string, string> = {
   TELEGRAM_BOT_TOKEN: "t",
   ALLOWED_TELEGRAM_USER_ID: "1",
-  OBSIDIAN_MCP_KEY: "o",
+  BIFROST_KEY: "o",
 };
 
 const load = (env: Record<string, string> = {}) =>
   loadConfig({ ...BASE, ...env });
 
-test("groq key is optional and the sidecar url has a default", () => {
+test("the sidecar url has a default", () => {
   const config = load();
-  assert.equal(config.transcription.groqApiKey, "");
   assert.match(config.transcription.parakeetUrl, /parakeet:5092/);
   assert.equal(config.enrich.backupModel, "claude-haiku-5-5");
 });
@@ -24,12 +23,8 @@ test("a variable the schema doesn't know, such as a retired key, is ignored", ()
   );
 });
 
-test("groq key and an explicit PARAKEET_URL are passed through", () => {
-  const config = load({
-    GROQ_API_KEY: "gk",
-    PARAKEET_URL: "http://custom/asr",
-  });
-  assert.equal(config.transcription.groqApiKey, "gk");
+test("an explicit PARAKEET_URL is passed through", () => {
+  const config = load({ PARAKEET_URL: "http://custom/asr" });
   assert.equal(config.transcription.parakeetUrl, "http://custom/asr");
 });
 
@@ -39,23 +34,30 @@ test("a blank PARAKEET_URL fails at boot", () => {
 
 test("a missing required variable fails at boot and the message names it", () => {
   assert.throws(
-    () => loadConfig({ ALLOWED_TELEGRAM_USER_ID: "1", OBSIDIAN_MCP_KEY: "o" }),
+    () => loadConfig({ ALLOWED_TELEGRAM_USER_ID: "1", BIFROST_KEY: "o" }),
     /Invalid configuration[\s\S]*TELEGRAM_BOT_TOKEN/,
   );
 });
 
-test("the obsidian MCP defaults to Bifrost's full endpoint and needs a real key", () => {
+test("Bifrost serves the vault MCP and the models under one key, and needs a real one", () => {
+  const config = load();
+  assert.deepEqual(config.bifrost, {
+    url: "https://bifrost.homelab.lsantos.me",
+    key: "o",
+  });
   assert.equal(
-    load().obsidian.url,
+    config.obsidian.url,
     "https://bifrost.homelab.lsantos.me/mcp/default-full",
   );
+  assert.equal(config.obsidian.key, "o");
+  // A trailing slash can't double up in the endpoints built from it.
   assert.equal(
-    load({ OBSIDIAN_MCP_URL: "http://x/mcp" }).obsidian.url,
-    "http://x/mcp",
+    load({ BIFROST_URL: "http://x/" }).obsidian.url,
+    "http://x/mcp/default-full",
   );
   assert.throws(
-    () => load({ OBSIDIAN_MCP_KEY: "   " }),
-    /Invalid configuration[\s\S]*OBSIDIAN_MCP_KEY/,
+    () => load({ BIFROST_KEY: "   " }),
+    /Invalid configuration[\s\S]*BIFROST_KEY/,
   );
 });
 

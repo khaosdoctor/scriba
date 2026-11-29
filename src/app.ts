@@ -3,7 +3,7 @@ import { Bot } from "grammy";
 import type { Config } from "./config.ts";
 import { sdkQuery } from "./data/connections/anthropic.ts";
 import { GithubReleases } from "./data/connections/github.ts";
-import { GroqTranscriber } from "./data/connections/groq.ts";
+import { type Gateway, GroqTranscriber } from "./data/connections/groq.ts";
 import { ParakeetTranscriber } from "./data/connections/parakeet.ts";
 import { TelegramFiles } from "./data/connections/telegram-files.ts";
 import { WebService } from "./data/connections/web.ts";
@@ -81,22 +81,20 @@ async function buildEnricher(
 ) {
   const enrichModel =
     (await repo.settings.getSetting("enrichModel")) ?? config.enrich.model;
-  const fallbacks: EnrichFallback[] = [];
-  if (config.enrich.groqApiKey)
-    fallbacks.push({
-      apiKey: config.enrich.groqApiKey,
+  const fallbacks: EnrichFallback[] = [
+    {
+      gateway: config.bifrost,
       model: config.enrich.fallbackModel,
       name: "Groq",
-    });
+    },
+  ];
   log.info(
     {
       model: enrichModel,
       backup: config.enrich.backupModel,
       fallbacks: fallbacks.map((fallback) => fallback.name),
     },
-    fallbacks.length
-      ? `enricher ready with ${fallbacks.length} chat fallback(s)`
-      : "enricher ready — no chat fallbacks, jots post un-enriched when both Claude models are unavailable",
+    "enricher ready",
   );
   return new Enricher({
     model: enrichModel,
@@ -109,21 +107,14 @@ async function buildEnricher(
   });
 }
 
-export function buildTranscriber(cfg: {
-  groqApiKey: string;
-  parakeetUrl: string;
-}): FallbackTranscriber {
-  const backends = [];
-  if (cfg.groqApiKey)
-    backends.push({
-      name: "groq",
-      transcriber: new GroqTranscriber(cfg.groqApiKey),
-    });
-  backends.push({
-    name: "parakeet",
-    transcriber: new ParakeetTranscriber(cfg.parakeetUrl),
-  });
-  return new FallbackTranscriber(backends);
+export function buildTranscriber(
+  gateway: Gateway,
+  parakeetUrl: string,
+): FallbackTranscriber {
+  return new FallbackTranscriber([
+    { name: "groq", transcriber: new GroqTranscriber(gateway) },
+    { name: "parakeet", transcriber: new ParakeetTranscriber(parakeetUrl) },
+  ]);
 }
 
 const RETRY_EVERY_MS = 5 * 60_000;
@@ -150,7 +141,8 @@ export async function createScriba(
   const obsidian =
     externalServices.obsidian ?? new ObsidianClient(config.obsidian);
   const transcriber =
-    externalServices.transcriber ?? buildTranscriber(config.transcription);
+    externalServices.transcriber ??
+    buildTranscriber(config.bifrost, config.transcription.parakeetUrl);
   const enricher =
     externalServices.enricher ??
     (await buildEnricher(config, repo, (to, model, err) =>
@@ -275,8 +267,8 @@ export async function createScriba(
     externalServices.health ??
     new HealthCheck(
       upstreams({
-        groqApiKey: config.enrich.groqApiKey,
-        obsidianUrl: config.obsidian.url,
+        bifrostUrl: config.bifrost.url,
+        bifrostKey: config.bifrost.key,
         parakeetUrl: config.transcription.parakeetUrl,
       }),
     );

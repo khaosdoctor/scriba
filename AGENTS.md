@@ -106,8 +106,8 @@ Layers call downward only: presentation calls services, services call data. `dom
   language routing must not call the model. The agent is only for enrichment, translation,
   image captioning, freeform edits, and the past-day second opinion.
 - **The vault is reached only through MCP.** Every read and write goes to the obsidian MCP
-  (mcpvault behind Bifrost, `OBSIDIAN_MCP_URL`, scriba's own virtual key in
-  `OBSIDIAN_MCP_KEY` sent as `x-bf-vk`), through `ObsidianConnection`. There is no mount
+  (mcpvault behind Bifrost at `BIFROST_URL` + `/mcp/default-full`, scriba's own virtual
+  key in `BIFROST_KEY` sent as `x-bf-vk`), through `ObsidianConnection`. There is no mount
   and no REST API: Obsidian Sync keeps the container's files in step with every device,
   and a git loop commits them, so never write the vault any other way. Bifrost prefixes
   each tool (`obsidian_default_files-read_note`), so tools are found by the name at the
@@ -119,13 +119,19 @@ Layers call downward only: presentation calls services, services call data. `dom
   watcher over MCP: it rebuilds every 10 minutes, reading only the frontmatter of notes
   whose mtime moved (`get_notes_info`, then `read_multiple_notes` ten at a time).
   `src/test/obsidian-server.ts` is a loopback fake of that server for the tests.
-- **Vault is English.** Voice is transcribed by Groq when `GROQ_API_KEY` is set, and by
-  the always-on Parakeet sidecar when Groq fails or there is no key
-  (`FallbackTranscriber`); non-English is translated in (Groq `/translations`, or the
-  enricher for Parakeet voice + all text).
+- **Every model that isn't Claude goes through Bifrost.** Groq (Whisper and the chat
+  fallback) is called with the Groq SDK pointed at `BIFROST_URL` (its `/openai/v1/...`
+  paths are Bifrost's OpenAI routes) with scriba's virtual key, model ids prefixed
+  `groq/` (`groqModel`), and `x-bf-mcp-include-clients: none` on every call: without it
+  Bifrost adds the key's MCP tools to the prompt, ~12k tokens Groq's free tier refuses.
+  There is no Groq key of its own. Claude stays on the Agent SDK and the subscription.
+- **Vault is English.** Voice is transcribed by Groq Whisper through Bifrost, and by the
+  always-on Parakeet sidecar when Groq fails (`FallbackTranscriber`). Both come back in
+  the language spoken (Bifrost doesn't proxy `/translations`), and the enricher
+  translates non-English voice and text into English.
 - **Every model call falls back remote → local.** Enrichment tries the chosen Claude
-  model (sonnet by default), then `ENRICH_BACKUP_MODEL` (haiku), then the Groq model when
-  `GROQ_API_KEY` is set, and posts the jot un-enriched when all fail. The user is told
+  model (sonnet by default), then `ENRICH_BACKUP_MODEL` (haiku), then the Groq model
+  through Bifrost, and posts the jot un-enriched when all fail. The user is told
   once per change of step, not per jot, with the error that moved it. Only enrichment's
   own chain sends that notice: the voice fix runs its own model first (sonnet, then
   Groq), so where it ended up says nothing about where
@@ -625,14 +631,13 @@ Layers call downward only: presentation calls services, services call data. `dom
   end as a finished review.
 - **Connection health is checked on demand and never spends a token.** `/status` asks
   `HealthCheck` (`services/health.ts`) to probe every upstream once, all at once, with a
-  5s timeout each: Anthropic and Telegram at their bare host, Groq at `/models`
-  with its key (skipped when there is no key), Obsidian at its REST root
-  through the client's own TLS dispatcher, and Parakeet at the `/models` listing next to
-  its transcription URL (`modelsUrlFor`). Nothing runs in the background and nothing is
-  sent unprompted. A probe is a GET with no body, and `upstreams()` is the only place the
-  URLs are built, so `health.test.ts` fails if one of them ever points at a completions,
-  messages or audio endpoint. Groq, probed with its key, needs a 2xx, since it answers a
-  bad key with 401. The rest count any HTTP answer. The result is rendered by
+  5s timeout each: Anthropic and Telegram at their bare host, Bifrost (the vault and the
+  Groq models) at its `/v1/models` listing with scriba's key, and Parakeet at the
+  `/models` listing next to its transcription URL (`modelsUrlFor`). Nothing runs in the
+  background and nothing is sent unprompted. A probe is a GET with no body, and
+  `upstreams()` is the only place the URLs are built, so `health.test.ts` fails if one of
+  them ever points at a completions, messages or audio endpoint. Bifrost, probed with the
+  key, needs a 2xx, since it answers a bad key with 401. The rest count any HTTP answer. The result is rendered by
   `formatHealth` (`libs/admin.ts`).
 
 ## Conventions

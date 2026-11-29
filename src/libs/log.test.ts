@@ -36,17 +36,17 @@ test("secrets are censored before they reach the stream", () => {
   const rec = logLine(`{
     telegram: { token: "SECRET-TOKEN", allowedUserId: 1 },
     obsidian: { key: "SECRET-KEY", url: "http://127.0.0.1:27124" },
-    transcription: { groqApiKey: "SECRET-GROQ", mode: "local" },
-    enrich: { groqApiKey: "SECRET-GROQ-2", model: "claude-haiku-4-5" },
+    bifrost: { key: "SECRET-VK", url: "https://bifrost.example" },
+    transcription: { parakeetUrl: "http://parakeet:5092", mode: "local" },
   }`);
 
   assert.equal(rec.telegram.token, "***");
   assert.equal(rec.obsidian.key, "***");
-  assert.equal(rec.transcription.groqApiKey, "***");
-  assert.equal(rec.enrich.groqApiKey, "***");
+  assert.equal(rec.bifrost.key, "***");
   // The whole point is that config objects stay loggable: only the secret is taken out.
   assert.equal(rec.telegram.allowedUserId, 1);
   assert.equal(rec.obsidian.url, "http://127.0.0.1:27124");
+  assert.equal(rec.bifrost.url, "https://bifrost.example");
   assert.equal(rec.transcription.mode, "local");
   assert.ok(!JSON.stringify(rec).includes("SECRET"));
 });

@@ -17,16 +17,17 @@ const EnvObject = z.object({
   ALLOWED_TELEGRAM_USER_ID: z.coerce.number(),
   PORT: z.coerce.number().default(8080), // health endpoint only (long polling needs no inbound webhook)
 
-  GROQ_API_KEY: z.string().optional(),
   // Parakeet is the last step for voice, so a blank or broken URL fails at boot.
   PARAKEET_URL: z.url().default("http://parakeet:5092/v1/audio/transcriptions"),
 
-  // Every vault read and write goes through the obsidian MCP behind Bifrost, which needs
-  // scriba's own virtual key. The full endpoint is the one that also exposes delete_note.
-  OBSIDIAN_MCP_URL: z
+  // Bifrost, the homelab's gateway, is how scriba reaches everything that isn't Claude:
+  // the vault (its obsidian MCP, the full endpoint that also exposes delete_note) and the
+  // Groq models (Whisper, the chat fallback), all under scriba's own virtual key.
+  BIFROST_URL: z
     .url()
-    .default("https://bifrost.homelab.lsantos.me/mcp/default-full"),
-  OBSIDIAN_MCP_KEY: z.string().trim().min(1),
+    .default("https://bifrost.homelab.lsantos.me")
+    .transform((url) => url.replace(/\/+$/, "")),
+  BIFROST_KEY: z.string().trim().min(1),
   DAILY_NOTES_DIR: z.string().default("notes/daily notes"),
   DAILY_NOTE_TEMPLATE: z.string().default("internal/templates/Daily Note"),
   JOURNAL_HEADING: z.string().default("Journal"),
@@ -61,8 +62,7 @@ const EnvObject = z.object({
   // it costs about what Haiku does and judges context (links, years, past days) better.
   // When the SDK call fails (usage exhausted, overload, network), enrichment retries on
   // ENRICH_BACKUP_MODEL (Haiku, so one model's outage doesn't take both steps down), then
-  // on a free Groq model (reusing GROQ_API_KEY). No key means no Groq step: jots post
-  // un-enriched once both Claude models fail.
+  // on a free Groq model through Bifrost, then posts the jot un-enriched.
   // gpt-oss-120b is Groq's strongest open-weight model for structured JSON in/out.
   // Text-only: image captioning can't fall back (Groq has no production vision model),
   // so a captionless image posts embedded-but-uncaptioned when the primary is down.
@@ -94,13 +94,13 @@ function toConfig(env: z.infer<typeof EnvObject>) {
       allowedUserId: env.ALLOWED_TELEGRAM_USER_ID,
       port: env.PORT,
     },
+    bifrost: { url: env.BIFROST_URL, key: env.BIFROST_KEY },
     transcription: {
-      groqApiKey: env.GROQ_API_KEY ?? "",
       parakeetUrl: env.PARAKEET_URL,
     },
     obsidian: {
-      url: env.OBSIDIAN_MCP_URL,
-      key: env.OBSIDIAN_MCP_KEY,
+      url: `${env.BIFROST_URL}/mcp/default-full`,
+      key: env.BIFROST_KEY,
       dailyDir: env.DAILY_NOTES_DIR,
       dailyTemplate: env.DAILY_NOTE_TEMPLATE,
       journalHeading: env.JOURNAL_HEADING,
@@ -126,8 +126,6 @@ function toConfig(env: z.infer<typeof EnvObject>) {
       model: env.AGENT_MODEL,
       backupModel: env.ENRICH_BACKUP_MODEL,
       fallbackModel: env.ENRICH_FALLBACK_MODEL,
-      // Reuses the transcription Groq key; empty disables the fallback.
-      groqApiKey: env.GROQ_API_KEY ?? "",
       timeoutMs: env.ENRICH_TIMEOUT_MS,
       judgeModel: env.BACKFILL_JUDGE_MODEL,
     },

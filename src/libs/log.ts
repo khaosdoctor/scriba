@@ -7,9 +7,9 @@ import pretty from "pino-pretty";
 // gets swallowed in containers (Coolify/docker) and the logs never appear.
 export const level = process.env.LOG_LEVEL ?? "debug";
 // Secrets stripped in pino core so they never reach any stream, any call site. Wildcards
-// match the config secrets (telegram.token, obsidian.key, transcription.groqApiKey).
+// match the config secrets (telegram.token, bifrost.key, obsidian.key).
 const redact = {
-  paths: ["*.token", "*.key", "*.groqApiKey"],
+  paths: ["*.token", "*.key"],
   censor: "***",
 };
 // A failed Telegram request puts the whole api.telegram.org/bot<token>/ URL in its error

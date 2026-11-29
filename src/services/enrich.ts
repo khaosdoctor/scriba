@@ -5,6 +5,7 @@ import {
   userMessage,
 } from "../data/connections/anthropic.ts";
 import {
+  type Gateway,
   type GroqChatFn,
   type GroqMessage,
   groqChat,
@@ -39,7 +40,7 @@ import {
 } from "./enrich-prompts.ts";
 
 export interface EnrichFallback {
-  apiKey: string;
+  gateway: Gateway;
   model: string;
   name?: string;
 }
@@ -510,7 +511,7 @@ export class Enricher {
             name: fallback.name ?? fallback.model,
             call: () =>
               (this.deps.groqChat ?? groqChat)(
-                fallback.apiKey,
+                fallback.gateway,
                 fallback.model,
                 groqMessages,
                 timeoutMs,
