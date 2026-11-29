@@ -1,3 +1,10 @@
+## [1.68.1](https://github.com/khaosdoctor/scriba/compare/v1.68.0...v1.68.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **obsidian:** list the gateway's tools again when one is missing ([70ec2b4](https://github.com/khaosdoctor/scriba/commit/70ec2b44a68d23667a9744aad0c3e8ff3466bd45))
+
 ## [1.68.0](https://github.com/khaosdoctor/scriba/compare/v1.67.0...v1.68.0) (2026-11-29)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **menu:** add a Backfill mode button next to Task mode ([014fa3e](https://github.com/khaosdoctor/scriba/commit/014fa3e4aa3883410d828f04f8825413a1e84f18))
-
-## [1.65.1](https://github.com/khaosdoctor/scriba/compare/v1.65.0...v1.65.1) (2026-11-28)
-
-
-### Bug Fixes
-
-* **deps:** move to Node 24.22.3 and patch the image and npm vulnerabilities ([d35cdd4](https://github.com/khaosdoctor/scriba/commit/d35cdd484ba130ed2e0c65ca9d28f262ef80f256))
 
