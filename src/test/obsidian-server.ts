@@ -32,6 +32,8 @@ export type FakeObsidian = {
   fail: (key: string, status: number) => () => void;
   /** Answer the next N HTTP requests with this status, as a dead gateway would. */
   down: (status: number, times?: number) => void;
+  /** Tools left out of the tool list, as on a gateway that hasn't added them yet. */
+  hidden: Set<string>;
   close: () => Promise<void>;
 };
 
@@ -199,6 +201,7 @@ export async function serve(
   const gates = new Map<string, Promise<void>>();
   const broken = new Map<string, number>();
   const outage = { status: 0, times: 0 };
+  const hidden = new Set<string>();
 
   const mcp = (auth: string | undefined) => {
     const server = new Server(
@@ -206,7 +209,7 @@ export async function serve(
       { capabilities: { tools: {} } },
     );
     server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: TOOLS.map((name) => ({
+      tools: TOOLS.filter((name) => !hidden.has(name)).map((name) => ({
         name: `${PREFIX}${name}`,
         inputSchema: { type: "object" as const },
       })),
@@ -275,6 +278,7 @@ export async function serve(
       outage.status = status;
       outage.times = times;
     },
+    hidden,
     close: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();

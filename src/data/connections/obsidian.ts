@@ -123,9 +123,11 @@ export class ObsidianConnection {
     return { text, isError: !!res.isError };
   }
 
-  /** One call, retried once on a fresh session when the transport throws: Bifrost forgets
-   *  a session it hasn't seen in a while, and the next call is the one that finds out. A
-   *  tool's own error (`isError`) is an answer, not a dead session, so it is not retried. */
+  /** One call, retried once on a fresh session when it throws: Bifrost forgets a session
+   *  it hasn't seen in a while, and the next call is the one that finds out. A tool the
+   *  session's list lacks gets the same retry, since the fresh session lists the tools
+   *  again: one added to the gateway after boot is found without a restart. A tool's own
+   *  error (`isError`) is an answer, not a dead session, so it is not retried. */
   private async call(
     short: string,
     args: Record<string, unknown>,
@@ -133,8 +135,6 @@ export class ObsidianConnection {
     try {
       return await this.callOnce(short, args);
     } catch (err) {
-      if (err instanceof Error && err.message.includes(`no ${short} tool`))
-        throw err;
       log.warn({ err, tool: short }, "obsidian call failed, reconnecting");
       await this.drop();
       return this.callOnce(short, args);

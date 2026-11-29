@@ -56,7 +56,7 @@ test("a dead gateway costs one reconnect, not the call", async () => {
   assert.equal(await vault.getFile("a.md"), "x");
 });
 
-test("a tool the gateway doesn't expose is named in the error, without a retry", async () => {
+test("a tool the gateway doesn't expose is named in the error", async () => {
   const fake = await serve();
   const vault = new ObsidianConnection({ url: fake.url, key: "vk" });
   // Reach the private lookup through a tool the fake never registers.
@@ -69,6 +69,15 @@ test("a tool the gateway doesn't expose is named in the error, without a retry",
       ).call("patch_note", {}),
     /no patch_note tool/,
   );
+});
+
+test("a tool added to the gateway after the session opened is found on a fresh tool list", async () => {
+  const { fake, vault } = await connect([["a.md", "x"]]);
+  fake.hidden.add("write_binary");
+  assert.equal(await vault.getFile("a.md"), "x"); // the session lists tools without it
+  fake.hidden.delete("write_binary");
+  await vault.putFile("assets/a.ogg", new Uint8Array([104, 105]));
+  assert.equal(fake.vault.get("assets/a.ogg"), "hi");
 });
 
 test("frontmatters reads ten at a time and notesInfo skips the empty call", async () => {
