@@ -1,3 +1,10 @@
+## [1.67.0](https://github.com/khaosdoctor/scriba/compare/v1.66.0...v1.67.0) (2026-11-29)
+
+
+### Features
+
+* **vault:** keep the link index on the data volume so a deploy starts with its links ([07b611b](https://github.com/khaosdoctor/scriba/commit/07b611be84a0e6e416d531bb022ea63a6f934151))
+
 ## [1.66.0](https://github.com/khaosdoctor/scriba/compare/v1.65.2...v1.66.0) (2026-11-29)
 
 
@@ -25,11 +32,4 @@
 ### Features
 
 * **backfill:** hold a batch of jots in /backfill mode and file them under a picked day ([ac8f039](https://github.com/khaosdoctor/scriba/commit/ac8f039057ea64198904e766ce17f6e3d28c1b8e))
-
-## [1.64.1](https://github.com/khaosdoctor/scriba/compare/v1.64.0...v1.64.1) (2026-11-01)
-
-
-### Bug Fixes
-
-* **backfill:** undo a move with the words the rewrite replaced ([ce368b0](https://github.com/khaosdoctor/scriba/commit/ce368b0c91a0f51a1465116eab41c1c74c997b47))
 
