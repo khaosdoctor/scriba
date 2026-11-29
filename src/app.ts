@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { Bot } from "grammy";
 import type { Config } from "./config.ts";
 import { sdkQuery } from "./data/connections/anthropic.ts";
@@ -161,7 +162,12 @@ export async function createScriba(
   const voice = new VoiceService({ media, transcriber });
   const links =
     externalServices.links ??
-    new VaultRepository(obsidian.connection, obsidian);
+    new VaultRepository(
+      obsidian.connection,
+      obsidian,
+      // On the data volume beside the DB, so it outlives a deploy.
+      join(dirname(config.dbPath), "link-index.json"),
+    );
   const github = externalServices.github ?? new GithubReleases();
   const scheduler = externalServices.scheduler ?? new Scheduler();
   // Command, task and backfill mode each own the message stream, so none opens over another.

@@ -1,3 +1,4 @@
+import { readFile, rename, writeFile } from "node:fs/promises";
 import type { AliasEntry } from "../../domain/link-rule/entity.ts";
 import { aliasEntries } from "../../libs/links.ts";
 import { logger } from "../../libs/log.ts";
@@ -56,7 +57,40 @@ export class VaultRepository {
   constructor(
     private vault: VaultReads,
     private obsidian: Pick<ObsidianClient, "writeNote" | "deleteNote">,
+    /** Where the index is kept between restarts (next to the DB, on the data volume), so
+     *  a deploy starts with the last pass's links instead of none for a full pass. */
+    private statePath: string | null = null,
   ) {}
+
+  /** Loads the saved index. A missing or unreadable file only means a cold start. */
+  private async restore(): Promise<void> {
+    if (!this.statePath) return;
+    try {
+      const saved = JSON.parse(
+        await readFile(this.statePath, "utf8"),
+      ) as Record<string, { mtimeMs: number; aliases: AliasEntry[] }>;
+      this.byFile = new Map(Object.entries(saved));
+      this.flat = [...this.byFile.values()].flatMap((entry) => entry.aliases);
+      log.info({ files: this.byFile.size }, "link index restored");
+    } catch (err) {
+      log.warn(
+        { err, path: this.statePath },
+        "no saved link index, cold start",
+      );
+    }
+  }
+
+  /** Written to a temp file and renamed, so a crash mid-write never leaves half a file. */
+  private async persist(): Promise<void> {
+    if (!this.statePath) return;
+    const temp = `${this.statePath}.tmp`;
+    try {
+      await writeFile(temp, JSON.stringify(Object.fromEntries(this.byFile)));
+      await rename(temp, this.statePath);
+    } catch (err) {
+      log.warn({ err, path: this.statePath }, "link index not saved");
+    }
+  }
 
   /** Every note under `dir`, breadth first, skipping dot folders (and `opts.skip`).
    *  A note path given as `dir` is its own answer. */
@@ -146,8 +180,10 @@ export class VaultRepository {
    *  reads the frontmatter of notes whose mtime moved, so a short period stays light. */
   startIndex(periodicMs = 10 * 60_000): void {
     log.info({ periodicMs }, "link index starting");
-    void this.rebuild().catch((err) =>
-      log.error({ err }, "link index build failed"),
+    void this.restore().then(() =>
+      this.rebuild().catch((err) =>
+        log.error({ err }, "link index build failed"),
+      ),
     );
     this.timer = setInterval(
       () =>
@@ -174,8 +210,10 @@ export class VaultRepository {
   private async build(): Promise<number> {
     const found = await this.walk("", INDEX_WALK);
     const present = new Set(found);
+    const before = this.byFile.size;
     for (const known of this.byFile.keys())
       if (!present.has(known)) this.byFile.delete(known);
+    const removed = before - this.byFile.size;
 
     const changed: { path: string; mtimeMs: number }[] = [];
     for (let at = 0; at < found.length; at += INFO_BATCH)
@@ -201,6 +239,7 @@ export class VaultRepository {
       },
       "vault index rebuilt",
     );
+    if (changed.length || removed) await this.persist();
     return this.byFile.size;
   }
 }

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { serve } from "../../test/obsidian-server.ts";
 import { ObsidianConnection } from "../connections/obsidian.ts";
@@ -198,4 +201,62 @@ test("a gateway that is down at boot fails the first build without throwing", as
   tools.startIndex(60_000);
   tools.stopIndex();
   await assert.rejects(() => tools.rebuild());
+});
+
+const until = async (cond: () => boolean) => {
+  for (let tries = 0; tries < 80 && !cond(); tries++)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+};
+
+test("the index is saved after a pass and restored at the next start, before any call", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "scriba-index-"));
+  const state = join(dir, "link-index.json");
+  try {
+    const fake = await serve([["Norway.md", "---\naliases: [Noruega]\n---\n"]]);
+    const vault = new ObsidianConnection({ url: fake.url, key: "vk" });
+    const first = new VaultRepository(vault, {} as ObsidianClient, state);
+    await first.rebuild();
+    assert.match(await readFile(state, "utf8"), /Noruega/);
+
+    // The next start has the links at once, even with the gateway down for its first pass.
+    fake.down(502, 1_000);
+    const next = new VaultRepository(vault, {} as ObsidianClient, state);
+    next.startIndex(60_000);
+    await until(() => next.stats().files > 0);
+    next.stopIndex();
+    assert.ok(next.list().some((entry) => entry.alias === "Noruega"));
+    fake.down(502, 0);
+
+    // A pass that changes nothing leaves the file alone.
+    await writeFile(state, "{}");
+    await first.rebuild();
+    assert.equal(await readFile(state, "utf8"), "{}");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a missing or broken state file is a cold start, and a failed save keeps the index", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "scriba-index-"));
+  try {
+    const fake = await serve([["A.md", "a"]]);
+    const vault = new ObsidianConnection({ url: fake.url, key: "vk" });
+    const broken = join(dir, "broken.json");
+    await writeFile(broken, "not json");
+    const cold = new VaultRepository(vault, {} as ObsidianClient, broken);
+    cold.startIndex(60_000);
+    await until(() => cold.stats().files > 0);
+    cold.stopIndex();
+    assert.equal(cold.stats().files, 1);
+
+    // A directory that doesn't exist can't be written: the pass still succeeds.
+    const unwritable = new VaultRepository(
+      vault,
+      {} as ObsidianClient,
+      join(dir, "missing", "index.json"),
+    );
+    assert.equal(await unwritable.rebuild(), 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
